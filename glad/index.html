@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glad i dere</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#FFFFFF,#111111);--ink:light-dark(#111111,#F5F5F5);--red:#E0322B}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Space Grotesk',system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{min-height:100%;display:grid;place-items:center;padding:32px 20px}
+.card{display:flex;flex-direction:column;align-items:center;gap:28px;text-align:center}
+svg{width:min(52vw,260px);height:auto;animation:beat 1.6s ease-in-out infinite;transform-origin:50% 55%}
+h1{margin:0;font-weight:700;font-size:clamp(44px,13vw,96px);line-height:1.02;letter-spacing:-0.03em}
+.rule{width:40px;height:4px;background:var(--ink)}
+@keyframes beat{0%,100%{transform:scale(1)}12%{transform:scale(1.08)}24%{transform:scale(1)}36%{transform:scale(1.05)}}
+</style>
+<main>
+<div class="card">
+<svg viewBox="0 0 100 90" role="img" aria-label="Hjerte"><path d="M50 86 C20 64 4 48 4 28 C4 13 15 3 29 3 C39 3 46 9 50 17 C54 9 61 3 71 3 C85 3 96 13 96 28 C96 48 80 64 50 86 Z" fill="var(--red)"></path></svg>
+<h1>Glad i dere</h1>
+<div class="rule"></div>
+</div>
+</main>
+</body>
+</html>
