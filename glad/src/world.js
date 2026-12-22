@@ -226,29 +226,46 @@ export function place(lines) {
 
 export const JAR = { scale: 1.2, r: 0.95, h: 1.72, neck: 0.8, lidR: 0.88, lidH: 0.34 };
 
+const TITLE = '"Space Grotesk", sans-serif';
+const BODY = 'Inter, sans-serif';
+
 // Etiketten er den samme som på det ekte glasset
 function label() {
   const c = document.createElement('canvas');
   c.width = 2048;
-  c.height = 1844;
+  c.height = 1842;
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 16;
   const x = c.getContext('2d');
-  x.scale(2, 2);
+  x.scale(2048 / 378, 2048 / 378); // samme mål som i etikettfilen: 378 × 340
+  const wrap = (text) => {
+    const lines = [''];
+    for (const word of text.split(' ')) {
+      const next = `${lines.at(-1)} ${word}`.trim();
+      if (x.measureText(next).width > 330) lines.push(word);
+      else lines[lines.length - 1] = next;
+    }
+    return lines;
+  };
   const draw = () => {
     x.fillStyle = '#fff';
-    x.fillRect(0, 0, 1024, 922);
+    x.fillRect(0, 0, 378, 340);
     x.fillStyle = '#111';
-    x.font = '700 92px "Space Grotesk", sans-serif';
-    ['Garantert det beste', 'macadamiasmøret', 'du har smakt og', 'noensinne kommer', 'til å smake*'].forEach((l, i) => x.fillText(l, 62, 140 + i * 104));
-    x.fillRect(62, 640, 90, 9);
-    x.font = '400 40px Inter, sans-serif';
-    ['*forutsatt at det er det eneste', 'macadamiasmøret du har smakt og', 'noensinne kommer til å smake'].forEach((l, i) => x.fillText(l, 62, 724 + i * 54));
+    x.font = `500 30px ${TITLE}`;
+    x.letterSpacing = '-0.4px';
+    wrap('Garantert det beste macadamiasmøret du har smakt og noensinne kommer til å smake*').forEach((l, i) => x.fillText(l, 24, 53 + i * 33.6));
+    x.font = `400 18px ${BODY}`;
+    x.letterSpacing = '0px';
+    const small = wrap('*forutsatt at det er det eneste macadamiasmøret du har smakt og noensinne kommer til å smake');
+    const y = 314 - small.length * 24.3;
+    x.fillRect(24, y - 11, 32, 3);
+    x.fillStyle = '#333';
+    small.forEach((l, i) => x.fillText(l, 24, y + 18.5 + i * 24.3));
     t.needsUpdate = true;
   };
   draw();
-  Promise.all([document.fonts.load('700 92px "Space Grotesk"'), document.fonts.load('400 40px Inter')]).then(draw, () => {});
+  Promise.all([document.fonts.load(`500 30px ${TITLE}`, 'aå'), document.fonts.load(`400 18px ${BODY}`, 'aå')]).then(draw, () => {});
   return t;
 }
 
@@ -277,10 +294,10 @@ export function jar() {
   shell.renderOrder = 2;
   const w = 1.62;
   const tag = new THREE.Mesh(
-    new THREE.CylinderGeometry(r + 0.006, r + 0.006, w * r * 0.9 * 0.68, 48, 1, true, -w / 2 * 0.76, w * 0.76),
+    new THREE.CylinderGeometry(r + 0.006, r + 0.006, (w * 0.76 * r * 340) / 378, 48, 1, true, -w / 2 * 0.76, w * 0.76),
     new THREE.MeshStandardMaterial({ map: label(), roughness: 0.75 }),
   );
-  tag.position.y = 0.66;
+  tag.position.y = 0.71;
   tag.receiveShadow = true;
   tag.renderOrder = 3;
   const tone = new THREE.Mesh(shell.geometry, new THREE.MeshStandardMaterial({ color: '#a9b8b0', roughness: 0.4, transparent: true, opacity: 0.16, depthWrite: false }));
