@@ -16,6 +16,7 @@ export class Gyro {
     this.canAsk = typeof E?.requestPermission === 'function';
     // Lytt uansett: kommer det målinger uten at vi har spurt, trengs ikke spørsmålet
     if (E) this.listen();
+    addEventListener('orientationchange', () => (this.base = null));
   }
 
   get mustAsk() {
@@ -23,31 +24,40 @@ export class Gyro {
   }
 
   listen() {
-    addEventListener('deviceorientation', (e) => {
-      if (e.beta === null || e.gamma === null) return;
-      const b = e.beta * D;
-      const g = e.gamma * D;
-      let x = Math.cos(b) * Math.sin(g);
-      let y = -Math.sin(b);
-      const z = -Math.cos(b) * Math.cos(g);
-      const turn = screen.orientation?.angle ?? window.orientation ?? 0;
-      if (turn === 90) [x, y] = [-y, x];
-      else if (turn === 270 || turn === -90) [x, y] = [y, -x];
-      else if (turn === 180) [x, y] = [-x, -y];
-      this.now = { roll: Math.asin(clamp(x, -1, 1)), pitch: Math.atan2(-z, -y) };
-      this.active = true;
-    });
-    addEventListener('orientationchange', () => (this.base = null));
+    addEventListener('deviceorientation', this.read);
   }
 
+  read = (e) => {
+    if (e.beta === null || e.gamma === null) return;
+    const b = e.beta * D;
+    const g = e.gamma * D;
+    let x = Math.cos(b) * Math.sin(g);
+    let y = -Math.sin(b);
+    const z = -Math.cos(b) * Math.cos(g);
+    const turn = screen.orientation?.angle ?? window.orientation ?? 0;
+    if (turn === 90) [x, y] = [-y, x];
+    else if (turn === 270 || turn === -90) [x, y] = [y, -x];
+    else if (turn === 180) [x, y] = [-x, -y];
+    this.now = { roll: Math.asin(clamp(x, -1, 1)), pitch: Math.atan2(-z, -y) };
+    this.active = true;
+  };
+
+  // Gir 'granted', 'denied' eller 'error'. Safari kan avvise spørsmålet etter et drag,
+  // fordi det ikke regnes som et trykk. Da kan vi spørre på nytt fra en knapp.
   async ask() {
-    if (!this.mustAsk) return;
-    this.canAsk = false;
+    let answer = 'error';
     try {
-      await DeviceOrientationEvent.requestPermission();
+      answer = await DeviceOrientationEvent.requestPermission();
     } catch {
-      // Nei takk er også et svar: siden virker uten
+      return answer;
     }
+    if (answer === 'granted') {
+      // En lytter fra før tillatelsen ble gitt, får ikke nødvendigvis målinger. Start på nytt.
+      this.canAsk = false;
+      removeEventListener('deviceorientation', this.read);
+      this.listen();
+    }
+    return answer;
   }
 
   update(dt) {

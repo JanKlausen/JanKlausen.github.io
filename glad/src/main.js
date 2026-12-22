@@ -358,9 +358,10 @@ function setCamera(dt) {
   cam.q.lerp(q, dt < 0 ? 1 : 1 - Math.exp(-dt * 5));
   // Liten bevegelse så dybden alltid synes, pluss det brukeren drar
   // Telefonen virker som et vindu: vipp den, og du ser scenen fra en annen side
+  const tilt = calm && !state.wantsTilt ? 0 : 1;
   const auto = gyro.active ? 0.35 : 1;
-  const yaw = look.x * 0.22 + look.ox - gyro.x * 0.42 * live + Math.sin(state.t * 0.4) * 0.13 * live * auto;
-  const pitch = clamp(look.y * 0.08 + look.oy - gyro.y * 0.24 * live + Math.sin(state.t * 0.23) * 0.015 * live, -0.12, 0.4);
+  const yaw = look.x * 0.22 + look.ox - gyro.x * 0.42 * tilt + Math.sin(state.t * 0.4) * 0.13 * live * auto;
+  const pitch = clamp(look.y * 0.08 + look.oy - gyro.y * 0.24 * tilt + Math.sin(state.t * 0.23) * 0.015 * live, -0.12, 0.4);
   const r = cam.p.clone().sub(cam.q);
   r.applyAxisAngle(V(1, 0, 0), -pitch).applyAxisAngle(V(0, 1, 0), yaw);
   camera.position.copy(cam.q).add(r);
@@ -424,6 +425,8 @@ function update(dt) {
   }
 
   gyro.update(dt);
+  const offer = now >= 0 && gyro.mustAsk && !state.noTilt;
+  if ($('tilt').hidden === offer) $('tilt').hidden = !offer;
 
   // Lyset går opp
   const day = smooth(0.3, 2.6, now);
@@ -647,6 +650,15 @@ canvas.addEventListener('pointerleave', () => {
 
 $('open').addEventListener('click', begin);
 $('again').addEventListener('click', replay);
+// Et ekte trykk på en knapp godtas alltid som svar på når vi får spørre
+$('tilt').addEventListener('click', async () => {
+  state.wantsTilt = true;
+  const answer = await gyro.ask();
+  if (answer !== 'denied') return;
+  state.noTilt = true;
+  $('note').hidden = false;
+  setTimeout(() => ($('note').hidden = true), 8000);
+});
 const tips = $('tips');
 $('more').addEventListener('click', () => tips.showModal());
 $('close').addEventListener('click', () => tips.close());
