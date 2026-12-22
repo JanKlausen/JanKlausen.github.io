@@ -1,0 +1,685 @@
+import * as THREE from 'three';
+import { word } from './letters.js';
+import { Ribbon } from './ribbon.js';
+import { Hearts } from './hearts.js';
+import { MusicBox } from './sound.js';
+import { BOX, COLOR, backdrop, giftBox, heartGeometry, lacquer, letters, place, satin, studio } from './world.js';
+import { clamp, elastic, hermite, lerp, outBack, smooth } from './util.js';
+
+const TEXT = 'Hvis du leser dette, er jeg';
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = (id) => document.getElementById(id);
+
+// Tidslinjen, i sekunder etter at sløyfen er trukket opp
+const T = { fly: 0.2, write: 3.1, done: 10.4, tail0: 3.2, tail1: 6.2, view: 10.0, wide: 12.4, lid: 11.3 };
+const NIB = V(Math.cos(0.49) * 0.86, Math.sin(0.49) * 0.86, 0.51).normalize();
+const HW = 0.2;
+const BOW = 0.23;
+const TEXTZ = -1.35;
+const BOXPOS = V(0, 0, 1.2);
+
+const live = calm ? 0 : 1;
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+
+const scene = new THREE.Scene();
+scene.environment = studio(renderer);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 120);
+
+const wall = backdrop();
+scene.add(wall);
+
+const sun = new THREE.DirectionalLight('#fff8f0', 2.4);
+sun.position.set(-6.5, 12, 13);
+sun.target.position.set(0, 5.5, 0);
+sun.castShadow = true;
+const res = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+sun.shadow.mapSize.set(res, res);
+Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -9, near: 2, far: 40 });
+sun.shadow.normalBias = 0.03;
+sun.shadow.bias = -0.0004;
+sun.shadow.radius = 5;
+scene.add(sun, sun.target);
+
+const spot = new THREE.SpotLight('#ffe2cc', 0, 40, 0.62, 1, 1.2);
+spot.position.set(-4, 11, 11);
+spot.target.position.set(0, 1.8, 0);
+scene.add(spot, spot.target);
+
+const silk = satin();
+const { group: textGroup, list: chars } = letters(TEXT);
+scene.add(textGroup);
+
+/* ---------- Gaven ---------- */
+const gift = new THREE.Group();
+gift.position.copy(BOXPOS);
+gift.rotation.y = -0.42;
+scene.add(gift);
+const { body, top: lid, topY } = giftBox();
+gift.add(body, lid);
+
+const bands = [];
+{
+  const e = BOX.w / 2 + BOX.over + 0.012;
+  const b = BOX.w / 2 + 0.012;
+  const y1 = 0.014;
+  const y2 = -BOX.lid;
+  const floor = -topY + 0.01;
+  // Fra toppen av lokket og ned langs siden: i lokkets koordinater
+  const line = [[0, y1], [e - 0.09, y1], [e - 0.02, y1 - 0.02], [e, y1 - 0.09], [e, y2 + 0.04], [e - 0.01, y2 - 0.02], [b, y2 - 0.07], [b, floor]];
+  for (let k = 0; k < 4; k++) {
+    const dir = V(Math.cos((k * Math.PI) / 2), 0, Math.sin((k * Math.PI) / 2));
+    const across = V(-dir.z, 0, dir.x);
+    const lift = k % 2 ? 0.006 : 0;
+    const path = new THREE.CurvePath();
+    const q = line.map(([r, y]) => dir.clone().multiplyScalar(r + lift).setY(y + lift));
+    for (let i = 1; i < q.length; i++) path.add(new THREE.LineCurve3(q[i - 1], q[i]));
+    path.arcLengthDivisions = 400;
+    const r = new Ribbon(90, HW, silk, { cup: 0.004 });
+    r.setCurve(path, (u, t, w) => w.copy(across));
+    r.mesh.position.y = topY;
+    gift.add(r.mesh);
+    bands.push(r);
+  }
+}
+
+// Sløyfen: to løkker og to ender, bygget rundt knuten i (0, topY, 0)
+const bow = new THREE.Group();
+bow.position.y = topY + 0.05;
+gift.add(bow);
+const loops = [[-1, 1, 0.12], [1, 1, 0.12], [-1, 0.74, -0.75], [1, 0.74, -0.75]].map(([side, size, turn]) => {
+  const r = new Ribbon(64, BOW, silk, { cup: 0.015 });
+  r.mesh.rotation.y = side * turn;
+  bow.add(r.mesh);
+  return { r, side, size };
+});
+const tails = [-1, 1].map((side) => {
+  const r = new Ribbon(48, BOW, silk, { cup: 0.02, notch: 0.15 });
+  bow.add(r.mesh);
+  return { r, side };
+});
+const knot = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), silk);
+knot.castShadow = knot.receiveShadow = true;
+knot.position.set(0, 0.08, 0.06);
+bow.add(knot);
+
+const tmp = V(0, 0, 0);
+function shapeBow(loop, tail, pull, time) {
+  const breathe = Math.sin(time * 1.7) * 0.025 * live;
+  bow.visible = loop > 0.03 || tail > 0.03;
+  knot.scale.set(0.21, 0.17, 0.2).multiplyScalar(clamp(loop * 1.6 + 0.1, 0.001, 1));
+  if (!bow.visible) return;
+  for (const { r, side, size } of loops) {
+    r.mesh.visible = loop > 0.03;
+    if (loop <= 0.03) continue;
+    const L = loop * size;
+    const c = new THREE.CatmullRomCurve3(
+      [
+        V(0, 0.02, 0.02),
+        V(side * 0.3 * L, 0.42 * L + breathe, 0.03),
+        V(side * 0.78 * L, (0.82 + breathe * 2) * L, 0.08 * L),
+        V(side * 1.17 * L, (0.56 + breathe) * L, 0.18 * L),
+        V(side * 1.0 * L, 0.18 * L, 0.24 * L),
+        V(side * 0.4 * L, 0.07 * L, 0.08),
+        V(0, 0.03, 0),
+      ],
+      false,
+      'centripetal',
+    );
+    r.setCurve(c, (u, t, w) => w.set(side * 0.5, 0.42, 0.9).addScaledVector(t, -w.dot(t)).normalize());
+    r.update(0, r.length);
+  }
+  for (const { r, side } of tails) {
+    r.mesh.visible = tail > 0.03;
+    if (tail <= 0.03) continue;
+    const p = [
+      V(0, 0, 0.04),
+      V(side * 0.2, 0.12, 0.3),
+      V(side * 0.36, 0.06, 0.66),
+      V(side * 0.46, 0.04, 0.98),
+      V(side * 0.52, -0.2, 1.17),
+      V(side * 0.56 + breathe, -0.52, 1.14),
+      V(side * 0.7 + breathe, -0.86, 1.2),
+    ];
+    if (side > 0 && pull.w > 0) {
+      // Enden følger fingeren
+      p.forEach((v, i) => v.addScaledVector(tmp.set(pull.x, pull.y, pull.z), pull.w * (i / 6) ** 1.3));
+    }
+    r.setCurve(new THREE.CatmullRomCurve3(p, false, 'centripetal'), (u, t, w) =>
+      w.set(1, 0.1 * side, side * 0.25).addScaledVector(t, -tmp.set(1, 0.1 * side, side * 0.25).dot(t)).normalize(),
+    );
+    r.update(0, r.length * tail);
+  }
+}
+
+/* ---------- Skriften ---------- */
+const writer = new Ribbon(1900, HW, silk, { notch: 0.17, cup: 0.02 });
+scene.add(writer.mesh);
+// Når skriften er lagt, klippes båndet mellom ordene. Bitene deler samme bane.
+const pieces = [writer, 1, 2].map((r) => {
+  if (r === writer) return r;
+  const c = new Ribbon(writer.rows, HW, silk, { notch: 0.17, cup: 0.02 });
+  c.P = writer.P;
+  c.W = writer.W;
+  scene.add(c.mesh);
+  return c;
+});
+const passed = new Float32Array(writer.rows);
+const dot = new THREE.Mesh(heartGeometry(), lacquer('#d8142b'));
+dot.castShadow = true;
+scene.add(dot);
+
+const hearts = new Hearts(90, BOXPOS);
+scene.add(hearts.mesh);
+
+let L; // gjeldende oppsett
+function layout(wide) {
+  const start = new THREE.Vector3(0, topY + 0.05, 0).add(BOXPOS);
+  let pts;
+  let iAt;
+  let textEnd;
+  let textStart;
+  let view;
+  let intro;
+  let cues;
+  let nGlad;
+  let iPts;
+  let dPts;
+  if (wide) {
+    const y = 3.5;
+    const g = word('glad', -5.95, y);
+    const i = word('i', g.end + 0.75, y);
+    const d = word('deg', i.end + 0.75, y);
+    iAt = i.at.i;
+    nGlad = g.pts.length;
+    iPts = i.pts;
+    dPts = d.pts;
+    pts = [...g.pts, ...i.pts, ...d.pts];
+    cues = [g.at.g, g.at.l, g.at.a, g.at.d, i.at.i, d.at.d, d.at.e, d.at.g];
+    textEnd = place([{ text: TEXT, size: 0.95, y: 6.55 }]);
+    textStart = place([{ text: 'Hvis du leser dette,', size: 0.98, y: 3.0 }, { text: 'er jeg', size: 0.98, y: 3.0 }]);
+    view = { y: 2.98, h: 9.5, w: 13.6 };
+    intro = { y: 1.72, h: 6.2, w: 10.6 };
+  } else {
+    const y = 7.0;
+    const g = word('glad', -2.6, y, 0.1);
+    const i = word('i', -2.62, y - 3.5, 0.1);
+    const d = word('deg', i.end + 0.5, y - 3.5, 0.1);
+    iAt = i.at.i;
+    nGlad = g.pts.length;
+    iPts = i.pts;
+    dPts = d.pts;
+    const x1 = g.end;
+    pts = [
+      ...g.pts,
+      [x1 + 0.35, y + 0.05, -0.5], [x1 + 0.3, y - 0.75, -0.9], [x1 - 1.2, y - 1.25, -1.0],
+      [0, y - 1.45, -1.0], [-1.7, y - 1.75, -1.0], [-2.95, y - 2.6, -0.8], [-2.85, y - 3.35, -0.5],
+      ...i.pts, ...d.pts,
+    ];
+    cues = [g.at.g, g.at.l, g.at.a, g.at.d, i.at.i, d.at.d, d.at.e, d.at.g];
+    textEnd = place([{ text: 'Hvis du leser', size: 0.86, y: 10.9 }, { text: 'dette, er jeg', size: 0.86, y: 9.88 }]);
+    textStart = place([
+      { text: 'Hvis du', size: 1.14, y: 5.15 }, { text: 'leser', size: 1.14, y: 4.05 },
+      { text: 'dette,', size: 1.14, y: 2.95 }, { text: 'er jeg', size: 1, y: 2.9 },
+    ]);
+    view = { y: 5.05, h: 13.4, w: 6.3 };
+    intro = { y: 2.75, h: 8.4, w: 4.9 };
+  }
+  const [ex, ey, ez] = pts.at(-1);
+  pts.push([ex + 0.36, ey + 0.34, ez + 0.05], [ex + 0.5, ey + 0.82, ez + 0.1]);
+
+  // Flukten fra esken: to store krøller mot kameraet, så inn bak den første bokstaven
+  const [gx, gy] = pts[0];
+  const k = wide ? 1 : 0.62;
+  const h = wide ? 1 : 1.25;
+  const fly = [
+    start.toArray(),
+    [0.05, start.y + 0.7, 1.3], [1.0 * k, start.y + 1.6 * h, 2.2], [0.4 * k, start.y + 2.7 * h, 3.4], [-1.2 * k, start.y + 2.3 * h, 2.9],
+    [-1.4 * k, start.y + 1.3 * h, 1.7], [0.3 * k, start.y + 1.2 * h, 1.2], [2.3 * k, start.y + 2.3 * h, 1.8], [2.4 * k, start.y + 4.1 * h, 2.6],
+    [0.2 * k, start.y + 4.9 * h, 2.4], [gx + 1.5, gy - 0.4, 0.2], [gx + 0.75, gy - 1.1, -0.9], [gx + 0.15, gy - 0.75, -1.0], [gx + 0.16, gy - 0.3, -0.7],
+  ];
+  const nFly = fly.length;
+  const all = [...fly, ...pts].map((p) => V(...p));
+  const curve = new THREE.CatmullRomCurve3(all, false, 'centripetal');
+  curve.arcLengthDivisions = 3000;
+  const lens = curve.getLengths();
+  const lenAt = (i) => lens[Math.round((i / (all.length - 1)) * 3000)];
+  const s0 = lenAt(nFly);
+  // Fast pennevinkel når båndet skriver. I flukten følger bredden båndets egen retning
+  // (parallelltransport bakover fra første bokstav), med en rolig vridning.
+  writer.setCurve(curve, (u, t, w) => w.copy(NIB));
+  const { P, W, rows } = writer;
+  const step = writer.length / (rows - 1);
+  const from = Math.floor(s0 / step);
+  const w = NIB.clone();
+  const t = V(0, 0, 0);
+  for (let i = from; i >= 0; i--) {
+    t.set(P[i * 3 + 3] - P[i * 3], P[i * 3 + 4] - P[i * 3 + 1], P[i * 3 + 5] - P[i * 3 + 2]).normalize();
+    const free = smooth(0, 1.2, (from - i) * step);
+    w.addScaledVector(t, -w.dot(t) * free).normalize();
+    const turn = free * (from - i) * step * 0.45;
+    tmp.copy(w).applyAxisAngle(t, turn).toArray(W, i * 3);
+  }
+  for (const p of pieces) p.length = writer.length;
+  // Klipp: fra slutten av ett ord (a) til starten av det neste (b)
+  const n1 = nFly + pts.findIndex((p) => p === iPts[0]);
+  const n2 = nFly + pts.findIndex((p) => p === dPts[0]);
+  const cuts = [
+    { a: lenAt(nFly + nGlad - 1) + 0.12, b: lenAt(n1) - 0.4 },
+    { a: lenAt(n1 + iPts.length - 1) + 0.12, b: lenAt(n2) - 0.18 },
+  ];
+  // Når passerer båndet hver bokstav? Brukes til lyd og prikken over i-en.
+  const near = (p) => {
+    let best = 0;
+    let bd = 1e9;
+    for (let i = Math.floor((s0 / writer.length) * writer.rows); i < writer.rows; i++) {
+      const d = Math.hypot(writer.P[i * 3] - p[0], writer.P[i * 3 + 1] - p[1] - 0.3);
+      if (d < bd) [bd, best] = [d, i];
+    }
+    return (best / (writer.rows - 1)) * writer.length;
+  };
+  L = { wide, view, intro, textEnd, textStart, s0, iAt, cuts, cues: cues.map(near).sort((a, b) => a - b) };
+  passed.fill(-1);
+}
+
+/* ---------- Tilstand ---------- */
+const music = new MusicBox();
+const state = { t: 0, T: -1, pulse: [], heart: 0, spawned: 0, cue: 0, fired: {} };
+const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
+const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
+const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
+
+function headAt(t) {
+  const W = writer.length - L.s0;
+  const vw = W / (T.done - T.write);
+  if (t < T.fly) return 0;
+  if (t < T.write) return hermite(t, T.fly, T.write, 0, L.s0, L.s0 * 0.25, vw * 1.1);
+  return hermite(t, T.write, T.done, L.s0, writer.length, vw * 1.1, vw * 0.5);
+}
+
+const at = V(0, 0, 0);
+function headPos(s, out) {
+  const f = clamp(s / writer.length) * (writer.rows - 1);
+  const a = Math.min(writer.rows - 2, Math.floor(f)) * 3;
+  const r = f - a / 3;
+  const { P } = writer;
+  return out.set(lerp(P[a], P[a + 3], r), lerp(P[a + 1], P[a + 4], r), lerp(P[a + 2], P[a + 5], r));
+}
+
+const hover = { x: 0, y: 0, w: 0, tw: 0 };
+function sway(i, s, Q, k) {
+  const { t, T: now } = state;
+  const age = now - passed[i];
+  const settle = passed[i] < 0 ? 0.3 : 0.3 * Math.exp(-age * 1.9);
+  const wave = Math.sin(s * 2.1 - t * 6);
+  Q[k + 2] += settle * wave + live * 0.035 * Math.sin(s * 0.9 - t * 1.3);
+  Q[k + 1] += settle * 0.35 * Math.cos(s * 1.7 - t * 5) + live * 0.018 * Math.sin(s * 0.6 + t * 1.1);
+  for (const p of state.pulse) {
+    const a = t - p.t;
+    const d = Math.abs(s - p.s) - a * 7;
+    Q[k + 2] += 0.42 * Math.exp(-d * d * 2.2 - a * 1.5) * Math.sin(d * 3 + 1.5);
+  }
+  if (hover.w > 0.01) {
+    const dx = Q[k] - hover.x;
+    const dy = Q[k + 1] - hover.y;
+    Q[k + 2] -= 0.5 * hover.w * Math.exp(-(dx * dx + dy * dy) * 1.6);
+  }
+}
+
+const fit = (v) => Math.max(v.h, v.w / camera.aspect) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+const mixV = (a, b, k) => a.lerp(b, k);
+
+function setCamera(dt) {
+  const t = state.T;
+  const { intro, view } = L;
+  const day = t < 0 ? 0 : t;
+  // Introen: rolig, nær gaven
+  const P0 = V(0.0, intro.y + 0.9, fit(intro));
+  const A0 = V(0, intro.y, 0);
+  // Slutten: hele setningen
+  const P2 = V(0, view.y + 0.5, fit(view));
+  const A2 = V(0, view.y, 0);
+  // Underveis: rett bak båndets spiss
+  headPos(headAt(day), at);
+  const lead = V(at.x, lerp(at.y, view.y, L.wide ? 0.3 : 0.12), 0);
+  const near = L.wide ? Math.max(6.6, 6.2 / camera.aspect + 3) : Math.max(8.5, 4.6 / camera.aspect / 0.62);
+  const drift = Math.sin(day * 0.55 - 0.6);
+  const P1 = V(lead.x * (L.wide ? 0.88 : 0.75) + drift * 2.6, lead.y + 0.5 - drift * 0.7, near + 1.5);
+  const A1 = V(lead.x * (L.wide ? 0.95 : 0.8), lead.y, 0);
+  const a = smooth(0.1, 2.2, day);
+  const c = smooth(2.4, 4.0, day) * (1 - smooth(T.view, T.wide, day));
+  // Først opp til hele bildet, så tett på skriften, så ut igjen
+  const p = mixV(P0, P2, a);
+  const q = mixV(A0, A2, a);
+  mixV(p, P1, c);
+  mixV(q, A1, c);
+  cam.p.lerp(p, dt < 0 ? 1 : 1 - Math.exp(-dt * 5));
+  cam.q.lerp(q, dt < 0 ? 1 : 1 - Math.exp(-dt * 5));
+  // Liten bevegelse så dybden alltid synes, pluss det brukeren drar
+  const yaw = look.x * 0.22 + look.ox + Math.sin(state.t * 0.4) * 0.13 * live;
+  const pitch = clamp(look.y * 0.08 + look.oy + Math.sin(state.t * 0.23) * 0.015 * live, -0.12, 0.4);
+  const r = cam.p.clone().sub(cam.q);
+  r.applyAxisAngle(V(1, 0, 0), -pitch).applyAxisAngle(V(0, 1, 0), yaw);
+  camera.position.copy(cam.q).add(r);
+  camera.position.y = Math.max(0.4, camera.position.y);
+  camera.lookAt(cam.q);
+}
+
+const col = new THREE.Color();
+function setLetters() {
+  const t = state.T;
+  chars.forEach(({ ch, i, mesh, mat }) => {
+    if (ch === ' ') return;
+    const b = L.textEnd[i];
+    const late = i > 20;
+    const a = late ? b : L.textStart[i];
+    if (late) {
+      const k = clamp((t - 1.7 - (i - 21) * 0.08) / 0.9);
+      const s = k <= 0 ? 0 : outBack(k);
+      mesh.visible = s > 0.001;
+      mesh.position.set(b.x, b.y, TEXTZ);
+      mesh.scale.setScalar(Math.max(0.001, b.size * s));
+      mesh.rotation.set(0, (1 - k) * -2.4, 0);
+      mat.color.copy(COLOR.ink);
+      mat.clearcoat = 0;
+      return;
+    }
+    // Inn fra gulvet når siden åpnes, og opp på plass når sløyfen går opp
+    const inn = calm ? 1 : clamp((state.t - 0.25 - i * 0.045) / 0.9);
+    const k = clamp((t - 0.25 - i * 0.035) / 1.35);
+    const e = k * k * (3 - 2 * k);
+    const s = lerp(a.size, b.size, e) * (inn <= 0 ? 0.001 : outBack(inn));
+    mesh.visible = inn > 0;
+    const bob = Math.sin(state.t * 1.5 + i * 0.5) * 0.025 * (1 - e) * live;
+    mesh.position.set(lerp(a.x, b.x, e), lerp(a.y, b.y, e) + bob, lerp(-0.9, TEXTZ, e) + Math.sin(e * Math.PI) * 2.2);
+    mesh.scale.setScalar(s);
+    mesh.rotation.set((1 - inn) * -1.4, e * Math.PI * 2, 0);
+    mat.clearcoat = 0.5 * (1 - e);
+    mat.color.copy(col.copy(COLOR.cream).lerp(COLOR.ink, smooth(0.35, 0.65, e)));
+  });
+}
+
+function once(name, when, fn) {
+  if (!state.fired[name] && when) {
+    state.fired[name] = true;
+    fn();
+  }
+}
+
+const TUNE = [64, 67, 71, 72, 71, 67, 69, 76];
+function update(dt) {
+  state.t += dt;
+  if (state.T >= 0) state.T += dt;
+  const { t, T: now } = state;
+  const ease = 1 - Math.exp(-dt * 7);
+  look.x += (look.tx - look.x) * ease * 0.5;
+  look.y += (look.ty - look.y) * ease * 0.5;
+  hover.w += (hover.tw - hover.w) * ease;
+  if (!drag.on) {
+    look.ox *= Math.exp(-dt * 1.6);
+    look.oy *= Math.exp(-dt * 1.6);
+  }
+
+  // Lyset går opp
+  const day = smooth(0.3, 2.6, now);
+  wall.material.color.copy(COLOR.duskWall).lerp(COLOR.dayWall, day);
+  wall.material.envMapIntensity = lerp(0.25, 0.6, day);
+  sun.intensity = lerp(0.75, 2.1, day);
+  spot.intensity = lerp(150, 0, day);
+  scene.environmentIntensity = lerp(0.5, 1, day);
+
+  // Sløyfe og bånd rundt esken
+  pull.w += (pull.target - pull.w) * (1 - Math.exp(-dt * 14));
+  const undo = smooth(0, 0.75, now);
+  shapeBow((1 - pull.w * pull.amount * 0.45) * (1 - undo), now < 0 ? 1 : 1 - smooth(0, 0.45, now), pull, t);
+  const wrap = 1 - smooth(0.2, 1.5, now);
+  for (const b of bands) b.update(0, b.length * wrap);
+
+  // Båndet som skriver
+  const head = headAt(now);
+  const tail = hermite(now, T.tail0, T.tail1, 0, L.s0 - 0.2, 0, 0);
+  const ds = writer.length / (writer.rows - 1);
+  for (let i = 0; i < writer.rows && i * ds <= head; i++) if (passed[i] < 0) passed[i] = now;
+  state.pulse = state.pulse.filter((p) => t - p.t < 4);
+  const start = [tail, 0, 0];
+  const end = [head, head, head];
+  L.cuts.forEach(({ a, b }, i) => {
+    const key = `cut${i}`;
+    if (now >= 0 && state[key] === undefined && head > b + 1.6) state[key] = now;
+    const at = state[key];
+    if (at === undefined) {
+      start[i + 1] = Infinity;
+      return;
+    }
+    end[i] = a;
+    start[i + 1] = lerp(a, b, smooth(0, 0.8, now - at));
+  });
+  pieces.forEach((p, i) => p.update(start[i], end[i], sway));
+
+  while (now >= 0 && state.cue < L.cues.length && head > L.cues[state.cue]) music.note(TUNE[state.cue++]);
+
+  // Prikken over i-en er et hjerte
+  const iTime = state.dotAt;
+  if (now >= 0 && iTime === undefined && head > L.cues[4] + 1.6) state.dotAt = now;
+  const pop = iTime === undefined ? 0 : elastic(clamp((now - iTime) / 1.1));
+  const b = (t * 1.05) % 1;
+  const beat = 1 + 0.13 * Math.exp(-(((b - 0.12) / 0.06) ** 2)) + 0.08 * Math.exp(-(((b - 0.34) / 0.07) ** 2));
+  dot.visible = pop > 0.001;
+  dot.position.set(L.iAt[0] + 0.42, L.iAt[1] + 1.72, 0.2);
+  dot.scale.setScalar(Math.max(0.001, 0.31 * pop * (calm ? 1 : beat)));
+  dot.rotation.set(0, (1 - clamp((now - (iTime ?? 0)) / 1.1)) ** 2 * 7 + Math.sin(t * 0.9) * 0.3 * live, -0.1);
+  once('dot', iTime !== undefined, () => music.chord([76, 83], 0.07));
+
+  // Lokket spretter av og hjertene kommer
+  const o = clamp((now - T.lid) / 1.15);
+  const e = 1 - (1 - o) ** 2;
+  lid.position.set(lerp(0, 1.62, e), topY + Math.sin(o * Math.PI) * 1.7 + lerp(0, 0.93 - topY, o * o), lerp(0, -0.25, e));
+  lid.rotation.set(0, 0, -1.95 * e - Math.sin(o * Math.PI) * 0.5);
+  const shake = now > T.lid - 0.7 && now < T.lid ? Math.sin(now * 55) * 0.02 * smooth(T.lid - 0.7, T.lid, now) : 0;
+  gift.position.x = BOXPOS.x + shake;
+  once('lid', now >= T.lid, () => music.chord([60, 64, 67, 71, 72, 76, 79, 84], 0.11, { vol: 0.18, len: 2.6 }));
+  const want = Math.floor(clamp((now - T.lid - 0.1) / 1.6) * 38);
+  while (state.spawned < want) {
+    hearts.spawn();
+    state.spawned++;
+  }
+  if (hearts.items.length) {
+    const n = Math.max(1, Math.round(dt / 0.0085));
+    for (let i = 0; i < n; i++) hearts.step(dt / n);
+  }
+  hearts.draw();
+  once('end', now >= T.wide + 0.8, () => {
+    $('after').hidden = false;
+    document.body.classList.add('done');
+  });
+
+  setLetters();
+  setCamera(dt);
+}
+
+/* ---------- Styring ---------- */
+function open() {
+  if (state.T >= 0) return;
+  state.T = 0;
+  music.start();
+  music.chord([72, 76, 79, 83, 84], 0.07, { vol: 0.14 });
+  $('open').hidden = true;
+  $('sound').hidden = false;
+  if (calm) finish();
+}
+
+// Uten bevegelse: gå rett til det ferdige bildet
+function finish() {
+  for (let i = 0; i < 18 * 25; i++) update(1 / 25);
+}
+
+function replay() {
+  Object.assign(state, { T: -1, t: 0, pulse: [], spawned: 0, cue: 0, fired: {}, dotAt: undefined, cut0: undefined, cut1: undefined });
+  passed.fill(-1);
+  hearts.reset();
+  pull.target = pull.w = 0;
+  look.ox = look.oy = 0;
+  $('after').hidden = true;
+  $('open').hidden = false;
+  document.body.classList.remove('done');
+  $('open').focus({ preventScroll: true });
+}
+
+function more() {
+  for (let i = 0; i < 9; i++) hearts.spawn();
+  music.chord([72 + [0, 4, 7][hearts.next % 3], 84], 0.06, { vol: 0.14 });
+}
+
+const ray = new THREE.Raycaster();
+const plane = new THREE.Plane(V(0, 0, 1), 0);
+const ndc = new THREE.Vector2();
+const hit = V(0, 0, 0);
+function aim(e, z = 0) {
+  ndc.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
+  ray.setFromCamera(ndc, camera);
+  plane.constant = -z;
+  return ray.ray.intersectPlane(plane, hit);
+}
+
+const drag = { on: false, x: 0, y: 0, moved: 0 };
+function nearGift(e) {
+  aim(e, 1.8);
+  return Math.abs(hit.x) < 2 && hit.y > 0 && hit.y < 3.1;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  Object.assign(drag, { on: true, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0 });
+  drag.bow = state.T < 0 && nearGift(e);
+  if (drag.bow) drag.from = bow.worldToLocal(aim(e, 2.2).clone());
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') {
+    look.tx = (e.clientX / innerWidth) * 2 - 1;
+    look.ty = (e.clientY / innerHeight) * 2 - 1;
+    if (state.T > T.done && aim(e)) {
+      hover.x = hit.x;
+      hover.y = hit.y;
+      hover.tw = 1;
+    }
+    canvas.style.cursor = state.T < 0 && nearGift(e) ? 'grab' : '';
+  }
+  if (!drag.on) return;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  drag.moved += Math.hypot(dx, dy);
+  if (drag.bow && state.T < 0) {
+    const far = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) / Math.min(innerWidth, innerHeight);
+    pull.amount = clamp(far / 0.24);
+    pull.target = clamp(far * 14);
+    if (aim(e, 2.2)) {
+      const { x, y, z } = bow.worldToLocal(hit).sub(drag.from).clampLength(0, 2);
+      Object.assign(pull, { x, y, z });
+    }
+    if (pull.amount >= 1) {
+      drag.bow = false;
+      open();
+    }
+    return;
+  }
+  look.ox = clamp(look.ox - (dx / innerWidth) * 1.6, -0.75, 0.75);
+  look.oy = clamp(look.oy + (dy / innerHeight) * 0.8, -0.1, 0.35);
+});
+const up = (e) => {
+  if (!drag.on) return;
+  drag.on = false;
+  pull.target = 0;
+  if (e.type === 'pointercancel' || drag.moved > 10) return;
+  if (state.T < 0) {
+    if (drag.bow) open();
+    return;
+  }
+  if (state.T < T.done) return;
+  // Trykk på båndet gir en bølge, trykk ellers gir hjerter
+  aim(e);
+  let best = 1;
+  let s = 0;
+  for (let i = 0; i < writer.rows; i += 3) {
+    const at = (i / (writer.rows - 1)) * writer.length;
+    if (at < L.s0) continue;
+    const d = Math.hypot(writer.P[i * 3] - hit.x, writer.P[i * 3 + 1] - hit.y);
+    if (d < best) [best, s] = [d, at];
+  }
+  if (best < 0.7) {
+    state.pulse.push({ s, t: state.t });
+    if (state.pulse.length > 5) state.pulse.shift();
+    music.chord([76, 79, 83], 0.05, { vol: 0.12 });
+  } else more();
+};
+canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('pointerleave', () => {
+  hover.tw = 0;
+  look.tx = look.ty = 0;
+});
+
+$('open').addEventListener('click', open);
+$('again').addEventListener('click', replay);
+$('more').addEventListener('click', more);
+$('sound').addEventListener('click', () => {
+  const on = music.toggle();
+  $('sound').setAttribute('aria-pressed', String(on));
+});
+
+/* ---------- Størrelse og løkke ---------- */
+let quality = Math.min(devicePixelRatio || 1, 2);
+function resize() {
+  const w = innerWidth;
+  const h = innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(quality);
+  renderer.setSize(w, h, false);
+  const wide = camera.aspect >= 1.05;
+  if (!L || L.wide !== wide) {
+    layout(wide);
+    if (state.T >= 0) {
+      const head = headAt(state.T);
+      const ds = writer.length / (writer.rows - 1);
+      for (let i = 0; i * ds <= head && i < writer.rows; i++) passed[i] = state.T - 3;
+    }
+  }
+  hearts.half = Math.min(8, (fit(L.view) * Math.tan(THREE.MathUtils.degToRad(15)) * camera.aspect) * 0.93);
+  hearts.scale = L.wide ? 1.15 : 1;
+  setCamera(-1);
+}
+addEventListener('resize', resize);
+resize();
+
+let last = 0;
+let slow = 0;
+function frame(ms) {
+  const dt = Math.min(0.05, (ms - last) / 1000 || 0);
+  // Senk oppløsningen hvis enheten ikke henger med
+  slow = lerp(slow, ms - last > 26 && ms - last < 200 ? 1 : 0, 0.04);
+  if (slow > 0.7 && quality > 1) {
+    quality = Math.max(1, quality - 0.35);
+    slow = 0;
+    renderer.setPixelRatio(quality);
+  }
+  last = ms;
+  update(dt);
+  renderer.render(scene, camera);
+}
+
+update(0);
+setCamera(-1);
+document.body.classList.add('ready');
+if (DEV) {
+  window.glad = {
+    state, open, update, renderer, camera, hearts, writer, layout: () => L,
+    run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
+    draw: () => renderer.render(scene, camera),
+  };
+} else renderer.setAnimationLoop(frame);
