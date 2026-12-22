@@ -13,7 +13,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = (id) => document.getElementById(id);
 
 // Tidslinjen, i sekunder etter at sløyfen er trukket opp
-const T = { fly: 0.2, write: 3.1, done: 10.4, tail0: 3.2, tail1: 6.2, view: 10.0, wide: 12.4, lid: 11.3 };
+const T = { fly: 0.2, write: 3.1, done: 10.4, tail0: 3.2, tail1: 6.2, view: 10.0, wide: 12.4, hero: 11.9, lid: 17.1, end: 18.3 };
 const NIB = V(Math.cos(0.49) * 0.86, Math.sin(0.49) * 0.86, 0.51).normalize();
 const HW = 0.2;
 const BOW = 0.23;
@@ -62,6 +62,11 @@ scene.add(gift);
 const { body, lid, glass, lidY } = jar();
 glass.envMap = scene.environment;
 gift.add(body, lid);
+// Her ligger lokket når det er tatt av, så det ikke følger med når glasset snurrer
+const table = new THREE.Group();
+table.position.copy(BOXPOS);
+table.scale.copy(gift.scale);
+scene.add(table);
 
 // Bånd rundt halsen: to halvdeler fra sløyfen og bakover
 const NECK = JAR.h - 0.14;
@@ -285,7 +290,7 @@ function layout(wide) {
 /* ---------- Tilstand ---------- */
 const music = new MusicBox();
 const gyro = new Gyro();
-const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {} };
+const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1 };
 const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
@@ -367,6 +372,31 @@ function setCamera(dt) {
   camera.position.copy(cam.q).add(r);
   camera.position.y = Math.max(0.4, camera.position.y);
   camera.lookAt(cam.q);
+}
+
+// Glasset løftes frem mot kameraet, snurrer, viser baksiden og går tilbake
+const HERO = 5;
+const heroPos = V(0, 0, 0);
+const eye = V(0, 0, 0);
+function setJar(now) {
+  const h = now - state.hero;
+  const on = state.hero >= 0 && h < HERO;
+  const p = on ? smooth(0, 1.6, h) * (1 - smooth(3.5, HERO, h)) : 0;
+  const w = Math.max(3 / camera.aspect, 4.6) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  // Følg kameraet nesten helt, så glasset blir midt i bildet også når telefonen vippes
+  eye.copy(cam.p).lerp(camera.position, 0.85);
+  heroPos.copy(cam.q).sub(eye).normalize().multiplyScalar(w).add(eye);
+  heroPos.y -= 1.25;
+  gift.position.copy(BOXPOS).lerp(heroPos, p);
+  gift.position.y += Math.sin(p * Math.PI) * 0.35;
+  const back = Math.PI * 3;
+  let a = 0;
+  if (on && h < 1.8) a = hermite(h, 0, 1.8, 0, back - 0.25, 1.5, 0.3);
+  else if (on && h < 3.4) a = back - 0.25 + ((h - 1.8) / 1.6) * 0.5;
+  else if (on) a = hermite(h, 3.4, HERO, back + 0.25, Math.PI * 4, 0.3, 0);
+  gift.rotation.set(0.1 * p, a, 0);
+  const home = now >= T.lid ? table : gift;
+  if (lid.parent !== home) home.add(lid);
 }
 
 const col = new THREE.Color();
@@ -478,6 +508,12 @@ function update(dt) {
   dot.rotation.set(0, (1 - clamp((now - (iTime ?? 0)) / 1.1)) ** 2 * 7 + Math.sin(t * 0.9) * 0.35 * live - 0.3, -0.1);
   once('dot', iTime !== undefined, () => music.chord([76, 83], 0.07));
 
+  once('hero', now >= T.hero && !calm, () => {
+    state.hero = now;
+    music.chord([67, 71, 74, 79], 0.16, { vol: 0.14, len: 2.4 });
+  });
+  if (now >= 0) setJar(now);
+
   // Lokket spretter av og nøttene drysser
   const o = clamp((now - T.lid) / 1.15);
   const e = 1 - (1 - o) ** 2;
@@ -494,7 +530,7 @@ function update(dt) {
     for (let i = 0; i < n; i++) treats.step(dt / n);
   }
   treats.draw();
-  once('end', now >= T.wide + 0.8, () => {
+  once('end', now >= T.end, () => {
     $('after').hidden = false;
     document.body.classList.add('done');
   });
@@ -531,13 +567,16 @@ function open() {
 
 // Uten bevegelse: gå rett til det ferdige bildet
 function finish() {
-  for (let i = 0; i < 18 * 25; i++) update(1 / 25);
+  for (let i = 0; i < (T.end + 2) * 25; i++) update(1 / 25);
 }
 
 function replay() {
-  Object.assign(state, { T: -1, t: 0, pulse: [], spawned: 0, cue: 0, fired: {}, dotAt: undefined, cut0: undefined, cut1: undefined });
+  Object.assign(state, { T: -1, t: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, dotAt: undefined, cut0: undefined, cut1: undefined });
   passed.fill(-1);
   treats.reset();
+  gift.position.copy(BOXPOS);
+  gift.rotation.set(0, 0, 0);
+  gift.add(lid);
   pull.target = pull.w = 0;
   look.ox = look.oy = 0;
   $('after').hidden = true;
@@ -620,6 +659,15 @@ const up = (e) => {
   pull.target = 0;
   if (e.type === 'pointercancel' || drag.moved > 10) return;
   if (state.T < T.done) return;
+  // Trykk på glasset, og det kommer frem igjen
+  aim(e, 2.2);
+  if (state.T > T.end && Math.abs(hit.x) < 1.3 && hit.y > 0 && hit.y < 2.5) {
+    if (!calm && state.T - state.hero > HERO) {
+      state.hero = state.T;
+      music.chord([67, 71, 74, 79], 0.16, { vol: 0.12 });
+    }
+    return;
+  }
   // Trykk på båndet gir en bølge, trykk ellers gir flere nøtter
   aim(e);
   let best = 1;

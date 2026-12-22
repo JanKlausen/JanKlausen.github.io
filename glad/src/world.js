@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import FONT from './font.json';
+import { QR } from './qr.js';
 import { rng } from './util.js';
 
 export const COLOR = {
@@ -229,8 +230,52 @@ export const JAR = { scale: 1.2, r: 0.95, h: 1.72, neck: 0.8, lidR: 0.88, lidH: 
 const TITLE = '"Space Grotesk", sans-serif';
 const BODY = 'Inter, sans-serif';
 
-// Etiketten er den samme som på det ekte glasset
-function label() {
+const wrap = (x, text, width) => {
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const next = `${lines.at(-1)} ${word}`.trim();
+    if (x.measureText(next).width > width) lines.push(word);
+    else lines[lines.length - 1] = next;
+  }
+  return lines;
+};
+
+// Etikettene er de samme som på det ekte glasset, med målene fra etikettfilen (378 × 340)
+function front(x) {
+  x.font = `500 30px ${TITLE}`;
+  x.letterSpacing = '-0.4px';
+  wrap(x, 'Garantert det beste macadamiasmøret du har smakt og noensinne kommer til å smake*', 330).forEach((l, i) => x.fillText(l, 24, 53 + i * 33.6));
+  x.font = `400 18px ${BODY}`;
+  x.letterSpacing = '0px';
+  const small = wrap(x, '*forutsatt at det er det eneste macadamiasmøret du har smakt og noensinne kommer til å smake', 330);
+  const y = 314 - small.length * 24.3;
+  x.fillRect(24, y - 11, 32, 3);
+  x.fillStyle = '#333';
+  small.forEach((l, i) => x.fillText(l, 24, y + 18.5 + i * 24.3));
+}
+
+function back(x) {
+  x.font = `500 26px ${TITLE}`;
+  x.letterSpacing = '-0.3px';
+  wrap(x, 'Håper 2027 blir like smooth som dette smøret', 330).forEach((l, i) => x.fillText(l, 24, 50 + i * 30.7));
+  x.font = `400 18px ${BODY}`;
+  x.letterSpacing = '0px';
+  const list = [...wrap(x, '99 % røstede macadamianøtter', 180), ...wrap(x, '1 % overpriset salt', 180)];
+  const y = 314 - list.length * 24.3;
+  list.forEach((l, i) => x.fillText(l, 24, y + 18.5 + i * 24.3));
+  x.font = `700 15px ${TITLE}`;
+  x.letterSpacing = '1.5px';
+  x.fillText('INGREDIENSER', 24, y - 8);
+  x.letterSpacing = '0px';
+  x.fillRect(24, y - 34, 32, 3);
+  x.save();
+  x.translate(354 - 136, 314 - 136);
+  x.scale(136 / 29, 136 / 29);
+  x.fill(new Path2D(QR));
+  x.restore();
+}
+
+function label(paint) {
   const c = document.createElement('canvas');
   c.width = 2048;
   c.height = 1842;
@@ -238,34 +283,17 @@ function label() {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 16;
   const x = c.getContext('2d');
-  x.scale(2048 / 378, 2048 / 378); // samme mål som i etikettfilen: 378 × 340
-  const wrap = (text) => {
-    const lines = [''];
-    for (const word of text.split(' ')) {
-      const next = `${lines.at(-1)} ${word}`.trim();
-      if (x.measureText(next).width > 330) lines.push(word);
-      else lines[lines.length - 1] = next;
-    }
-    return lines;
-  };
+  x.scale(2048 / 378, 2048 / 378);
   const draw = () => {
     x.fillStyle = '#fff';
     x.fillRect(0, 0, 378, 340);
     x.fillStyle = '#111';
-    x.font = `500 30px ${TITLE}`;
-    x.letterSpacing = '-0.4px';
-    wrap('Garantert det beste macadamiasmøret du har smakt og noensinne kommer til å smake*').forEach((l, i) => x.fillText(l, 24, 53 + i * 33.6));
-    x.font = `400 18px ${BODY}`;
-    x.letterSpacing = '0px';
-    const small = wrap('*forutsatt at det er det eneste macadamiasmøret du har smakt og noensinne kommer til å smake');
-    const y = 314 - small.length * 24.3;
-    x.fillRect(24, y - 11, 32, 3);
-    x.fillStyle = '#333';
-    small.forEach((l, i) => x.fillText(l, 24, y + 18.5 + i * 24.3));
+    paint(x);
     t.needsUpdate = true;
   };
   draw();
-  Promise.all([document.fonts.load(`500 30px ${TITLE}`, 'aå'), document.fonts.load(`400 18px ${BODY}`, 'aå')]).then(draw, () => {});
+  const fonts = [`500 30px ${TITLE}`, `700 15px ${TITLE}`, `400 18px ${BODY}`];
+  Promise.all(fonts.map((f) => document.fonts.load(f, 'aå'))).then(draw, () => {});
   return t;
 }
 
@@ -293,16 +321,20 @@ export function jar() {
   const shell = lathe([[0, 0.01], ...round(r - 0.16, 0.17, 0.16, -H, 0), ...round(r - 0.22, h - 0.3, 0.22, 0, H * 0.85), [neck, h - 0.05], [neck, h + 0.1], [neck - 0.05, h + 0.11]], glass);
   shell.renderOrder = 2;
   const w = 1.62;
-  const tag = new THREE.Mesh(
-    new THREE.CylinderGeometry(r + 0.006, r + 0.006, (w * 0.76 * r * 340) / 378, 48, 1, true, -w / 2 * 0.76, w * 0.76),
-    new THREE.MeshStandardMaterial({ map: label(), roughness: 0.75 }),
-  );
-  tag.position.y = 0.71;
-  tag.receiveShadow = true;
-  tag.renderOrder = 3;
+  const tags = [front, back].map((paint, i) => {
+    const tag = new THREE.Mesh(
+      new THREE.CylinderGeometry(r + 0.006, r + 0.006, (w * 0.76 * r * 340) / 378, 48, 1, true, (-w / 2) * 0.76, w * 0.76),
+      new THREE.MeshStandardMaterial({ map: label(paint), roughness: 0.75 }),
+    );
+    tag.position.y = 0.71;
+    tag.rotation.y = i * Math.PI;
+    tag.receiveShadow = true;
+    tag.renderOrder = 3;
+    return tag;
+  });
   const tone = new THREE.Mesh(shell.geometry, new THREE.MeshStandardMaterial({ color: '#a9b8b0', roughness: 0.4, transparent: true, opacity: 0.16, depthWrite: false }));
   tone.renderOrder = 1;
-  body.add(butter, tone, shell, tag);
+  body.add(butter, tone, shell, ...tags);
 
   // Skrulokk med riller, origo midt på undersiden
   const lid = new THREE.Group();
