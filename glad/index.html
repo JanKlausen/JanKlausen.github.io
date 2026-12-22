@@ -29,17 +29,21 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 body.fallback{height:auto;overflow:auto}
 html:has(.fallback){overflow:auto}
 .fallback .message{position:static;min-height:70vh}
-button{font:inherit;white-space:nowrap;min-height:48px;padding:10px 24px;border:0;border-radius:99px;background:#fff;color:#111;cursor:pointer;touch-action:manipulation}
+button{font:inherit;white-space:nowrap;min-height:48px;padding:10px 20px;border:0;border-radius:99px;background:#fff;color:#111;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .done button:focus-visible{outline-color:#111}
 [hidden]{display:none!important}
 .controls{opacity:0;transition:opacity .6s 1.4s}
 .ready .controls{opacity:1}
-.bottom{position:fixed;left:0;right:0;bottom:max(20px,env(safe-area-inset-bottom));display:flex;justify-content:center;gap:12px;padding:0 16px;pointer-events:none}
+.bottom{position:fixed;left:0;right:0;bottom:max(20px,env(safe-area-inset-bottom));display:flex;justify-content:center;gap:8px;padding:0 12px;pointer-events:none}
 .bottom button{pointer-events:auto}
-#after{display:flex;gap:12px;animation:in .6s}
+#after{display:flex;gap:8px;animation:in .6s}
 #more{background:#111;color:#fff}
 #again{width:48px;padding:0;display:grid;place-items:center}
+#tilt{display:flex;align-items:center;gap:10px;padding:0 20px 0 14px}
+.done #tilt{order:1;width:48px;padding:0;justify-content:center}
+.done #tilt span{display:none}
+#note{position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:420px;margin:0 auto;padding:14px 18px;background:#111;color:#fff;font:400 16px/1.45 Inter,system-ui,sans-serif}
 #sound{width:48px;padding:0;display:grid;place-items:center}
 #sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on{display:none}
 #tips{width:min(100%,560px);max-width:none;max-height:min(86dvh,760px);margin:auto auto 0;padding:28px 24px max(28px,env(safe-area-inset-bottom));border:0;background:#fff;color:#111;overflow-y:auto;overscroll-behavior:contain;font:400 17px/1.5 Inter,system-ui,sans-serif}
@@ -63,8 +67,13 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <h1 class="message"><span>Hvis du leser dette, er jeg glad i deg</span></h1>
 <canvas id="scene" aria-hidden="true"></canvas>
 <div class="controls">
+  <p id="note" role="status" hidden>Telefonen har sagt nei til bevegelse for denne siden. Lukk fanen og skann koden på nytt for å få spørsmålet igjen.</p>
   <div class="bottom">
     <button id="open" type="button">Dra i sløyfen</button>
+    <button id="tilt" type="button" aria-label="Slå på bevegelse" hidden>
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="2" transform="rotate(14 12 12)"/><path d="M3 9c-.8 2-.8 4 0 6M21 9c.8 2 .8 4 0 6"/></svg>
+      <span>Slå på bevegelse</span>
+    </button>
     <div id="after" hidden>
       <button id="more" type="button">Tips til smøret</button>
       <button id="again" type="button" aria-label="Se igjen"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 12a7.500 7.500 0 1 0 2.400-5.500L4 9"/><path d="M4 4.500V9h4.500"/></svg></button>
@@ -98,6 +107,6 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 </dialog>
 <noscript><style>.message span{opacity:1}canvas,.controls{display:none}</style></noscript>
 <script>addEventListener('error',function(){if(!document.body.classList.contains('ready'))document.body.classList.add('fallback')},true)</script>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
