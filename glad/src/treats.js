@@ -1,20 +1,32 @@
 import * as THREE from 'three';
-import { BOX, heartGeometry } from './world.js';
+import { BOX, cookie, lacquer, smileTexture } from './world.js';
 import { rng } from './util.js';
 
 const G = 11;
-const COLORS = ['#d8142b', '#ff5d6c', '#fff0e4', '#8f1026', '#ff9aa0'].map((c) => new THREE.Color(c));
+// Det som ligger i esken: smilefjes, stjerner, blomster og baller
+const KINDS = [
+  { geo: () => new THREE.SphereGeometry(0.88, 28, 18), map: smileTexture, lean: -0.35, colors: ['#ffc928', '#ffc928', '#ff9d2e', '#ffdf6b'] },
+  { geo: () => cookie((a) => 0.78 + 0.24 * Math.cos(5 * a)), lean: -0.95, colors: ['#ffc21f', '#f0420f', '#fff4e2'] },
+  { geo: () => new THREE.SphereGeometry(0.8, 24, 16), lean: 0, colors: ['#1f7ac2', '#2f9e63', '#f0420f', '#fff4e2'] },
+  { geo: () => cookie((a) => 0.8 + 0.2 * Math.abs(Math.cos(2.5 * a)), 0.26), lean: -0.95, colors: ['#fff4e2', '#2f9e63', '#ff8a3c', '#1f7ac2'] },
+];
 
-// Blanke hjerter som spretter ut av esken og blir liggende på gulvet.
-export class Hearts {
+// Små, blanke ting som spretter ut av esken og blir liggende på gulvet.
+export class Treats {
   constructor(max, origin) {
     this.max = max;
     this.o = origin;
     this.rand = rng(11);
-    const mat = new THREE.MeshPhysicalMaterial({ color: '#fff', roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 });
-    this.mesh = new THREE.InstancedMesh(heartGeometry(26, 18), mat, max);
-    this.mesh.castShadow = this.mesh.receiveShadow = true;
-    this.mesh.frustumCulled = false;
+    this.group = new THREE.Group();
+    this.meshes = KINDS.map(({ geo, map, colors }) => {
+      const m = new THREE.InstancedMesh(geo(), lacquer('#fff', map?.()), Math.ceil(max / KINDS.length));
+      m.castShadow = m.receiveShadow = true;
+      m.frustumCulled = false;
+      for (let i = 0; i < m.instanceMatrix.count; i++) m.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+      m.count = 0;
+      this.group.add(m);
+      return m;
+    });
     this.items = [];
     this.next = 0;
     this.half = 5;
@@ -24,14 +36,12 @@ export class Hearts {
     this.dq = new THREE.Quaternion();
     this.ax = new THREE.Vector3();
     this.flat = new THREE.Quaternion();
-    for (let i = 0; i < max; i++) this.mesh.setColorAt(i, COLORS[i % COLORS.length]);
-    this.mesh.count = 0;
   }
 
   reset() {
     this.items.length = 0;
     this.next = 0;
-    this.mesh.count = 0;
+    for (const m of this.meshes) m.count = 0;
   }
 
   spawn() {
@@ -39,6 +49,7 @@ export class Hearts {
     const a = r() * Math.PI * 2;
     const sp = 1.2 + r() * 2.6;
     const h = this.items[this.next] || (this.items[this.next] = { p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() });
+    h.lean = KINDS[this.next % KINDS.length].lean;
     this.next = (this.next + 1) % this.max;
     h.r = (0.17 + r() * 0.15) * this.scale;
     h.p.set(this.o.x + (r() - 0.5) * 0.9, 0.5, this.o.z + (r() - 0.5) * 0.9);
@@ -90,7 +101,7 @@ export class Hearts {
         if (h.p.z < -0.7) { h.p.z = -0.7; h.v.z = Math.abs(h.v.z) * 0.5; }
         if (h.p.z > 4.2) { h.p.z = 4.2; h.v.z = -Math.abs(h.v.z) * 0.5; }
       } else {
-        // Hold hjertet innenfor åpningen til det er ute
+        // Hold tingen innenfor åpningen til den er ute
         const e = wall - 0.1 - h.r;
         h.p.x = o.x + Math.max(-e, Math.min(e, h.p.x - o.x));
         h.p.z = o.z + Math.max(-e, Math.min(e, h.p.z - o.z));
@@ -99,12 +110,12 @@ export class Hearts {
       if (w > 0.01) h.q.premultiply(this.dq.setFromAxisAngle(this.ax.copy(h.w).divideScalar(w), w * dt));
       if (h.low && h.v.lengthSq() < 0.5) {
         // Legg seg til ro, lent bakover mot kameraet
-        this.flat.setFromEuler(new THREE.Euler(-0.95, 0, h.yaw, 'YXZ'));
+        this.flat.setFromEuler(new THREE.Euler(h.lean, h.yaw * 0.35, h.yaw * 0.4, 'YXZ'));
         h.q.slerp(this.flat, Math.min(1, dt * 7));
         h.rest += h.v.lengthSq() < 0.05 ? dt : 0;
       }
     }
-    // Hjerter skyver hverandre unna
+    // Tingene skyver hverandre unna
     for (let i = 0; i < items.length; i++) {
       const a = items[i];
       if (!a.free) continue;
@@ -133,11 +144,14 @@ export class Hearts {
   }
 
   draw() {
+    const n = this.meshes.length;
     this.items.forEach((h, i) => {
       const s = h.r * 1.15 * Math.min(1, 0.3 + h.age * 4);
-      this.mesh.setMatrixAt(i, this.m.compose(h.p, h.q, this.S.set(s, s, s)));
+      this.meshes[i % n].setMatrixAt(Math.floor(i / n), this.m.compose(h.p, h.q, this.S.set(s, s, s)));
     });
-    this.mesh.count = this.items.length;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.meshes.forEach((m, k) => {
+      m.count = Math.ceil((this.items.length - k) / n);
+      m.instanceMatrix.needsUpdate = true;
+    });
   }
 }

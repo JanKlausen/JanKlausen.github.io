@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { word } from './letters.js';
 import { Ribbon } from './ribbon.js';
-import { Hearts } from './hearts.js';
+import { Gyro } from './gyro.js';
+import { Treats } from './treats.js';
 import { MusicBox } from './sound.js';
-import { BOX, COLOR, backdrop, giftBox, heartGeometry, lacquer, letters, place, satin, studio } from './world.js';
+import { BOX, COLOR, backdrop, giftBox, lacquer, letters, place, satin, smileTexture, studio } from './world.js';
 import { clamp, elastic, hermite, lerp, outBack, smooth } from './util.js';
 
 const TEXT = 'Hvis du leser dette, er jeg';
@@ -45,7 +46,7 @@ sun.shadow.bias = -0.0004;
 sun.shadow.radius = 5;
 scene.add(sun, sun.target);
 
-const spot = new THREE.SpotLight('#ffe2cc', 0, 40, 0.62, 1, 1.2);
+const spot = new THREE.SpotLight('#fff0dc', 0, 40, 0.62, 1, 1.2);
 spot.position.set(-4, 11, 11);
 spot.target.position.set(0, 1.8, 0);
 scene.add(spot, spot.target);
@@ -169,12 +170,12 @@ const pieces = [writer, 1, 2].map((r) => {
   return c;
 });
 const passed = new Float32Array(writer.rows);
-const dot = new THREE.Mesh(heartGeometry(), lacquer('#d8142b'));
+const dot = new THREE.Mesh(new THREE.SphereGeometry(0.95, 48, 32), lacquer('#ffd02e', smileTexture()));
 dot.castShadow = true;
 scene.add(dot);
 
-const hearts = new Hearts(90, BOXPOS);
-scene.add(hearts.mesh);
+const treats = new Treats(92, BOXPOS);
+scene.add(treats.group);
 
 let L; // gjeldende oppsett
 function layout(wide) {
@@ -288,7 +289,8 @@ function layout(wide) {
 
 /* ---------- Tilstand ---------- */
 const music = new MusicBox();
-const state = { t: 0, T: -1, pulse: [], heart: 0, spawned: 0, cue: 0, fired: {} };
+const gyro = new Gyro();
+const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {} };
 const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
@@ -360,8 +362,10 @@ function setCamera(dt) {
   cam.p.lerp(p, dt < 0 ? 1 : 1 - Math.exp(-dt * 5));
   cam.q.lerp(q, dt < 0 ? 1 : 1 - Math.exp(-dt * 5));
   // Liten bevegelse så dybden alltid synes, pluss det brukeren drar
-  const yaw = look.x * 0.22 + look.ox + Math.sin(state.t * 0.4) * 0.13 * live;
-  const pitch = clamp(look.y * 0.08 + look.oy + Math.sin(state.t * 0.23) * 0.015 * live, -0.12, 0.4);
+  // Telefonen virker som et vindu: vipp den, og du ser scenen fra en annen side
+  const auto = gyro.active ? 0.35 : 1;
+  const yaw = look.x * 0.22 + look.ox - gyro.x * 0.42 * live + Math.sin(state.t * 0.4) * 0.13 * live * auto;
+  const pitch = clamp(look.y * 0.08 + look.oy - gyro.y * 0.24 * live + Math.sin(state.t * 0.23) * 0.015 * live, -0.12, 0.4);
   const r = cam.p.clone().sub(cam.q);
   r.applyAxisAngle(V(1, 0, 0), -pitch).applyAxisAngle(V(0, 1, 0), yaw);
   camera.position.copy(cam.q).add(r);
@@ -424,12 +428,14 @@ function update(dt) {
     look.oy *= Math.exp(-dt * 1.6);
   }
 
+  gyro.update(dt);
+
   // Lyset går opp
   const day = smooth(0.3, 2.6, now);
   wall.material.color.copy(COLOR.duskWall).lerp(COLOR.dayWall, day);
   wall.material.envMapIntensity = lerp(0.25, 0.6, day);
   sun.intensity = lerp(0.75, 2.1, day);
-  spot.intensity = lerp(150, 0, day);
+  spot.intensity = lerp(170, 0, day);
   scene.environmentIntensity = lerp(0.5, 1, day);
 
   // Sløyfe og bånd rundt esken
@@ -462,19 +468,20 @@ function update(dt) {
 
   while (now >= 0 && state.cue < L.cues.length && head > L.cues[state.cue]) music.note(TUNE[state.cue++]);
 
-  // Prikken over i-en er et hjerte
+  // Prikken over i-en er et smilefjes
   const iTime = state.dotAt;
   if (now >= 0 && iTime === undefined && head > L.cues[4] + 1.6) state.dotAt = now;
   const pop = iTime === undefined ? 0 : elastic(clamp((now - iTime) / 1.1));
-  const b = (t * 1.05) % 1;
-  const beat = 1 + 0.13 * Math.exp(-(((b - 0.12) / 0.06) ** 2)) + 0.08 * Math.exp(-(((b - 0.34) / 0.07) ** 2));
+  // Et lite hopp i ny og ne
+  const b = (t * 0.45) % 1;
+  const hop = live * Math.max(0, Math.sin(clamp(b / 0.22) * Math.PI));
   dot.visible = pop > 0.001;
-  dot.position.set(L.iAt[0] + 0.42, L.iAt[1] + 1.72, 0.2);
-  dot.scale.setScalar(Math.max(0.001, 0.31 * pop * (calm ? 1 : beat)));
-  dot.rotation.set(0, (1 - clamp((now - (iTime ?? 0)) / 1.1)) ** 2 * 7 + Math.sin(t * 0.9) * 0.3 * live, -0.1);
+  dot.position.set(L.iAt[0] + 0.42, L.iAt[1] + 1.72 + hop * 0.2, 0.2);
+  dot.scale.setScalar(Math.max(0.001, 0.37 * pop));
+  dot.rotation.set(0, (1 - clamp((now - (iTime ?? 0)) / 1.1)) ** 2 * 7 + Math.sin(t * 0.9) * 0.3 * live, -0.1 + hop * 0.25);
   once('dot', iTime !== undefined, () => music.chord([76, 83], 0.07));
 
-  // Lokket spretter av og hjertene kommer
+  // Lokket spretter av og alt spretter ut
   const o = clamp((now - T.lid) / 1.15);
   const e = 1 - (1 - o) ** 2;
   lid.position.set(lerp(0, 1.62, e), topY + Math.sin(o * Math.PI) * 1.7 + lerp(0, 0.93 - topY, o * o), lerp(0, -0.25, e));
@@ -484,14 +491,14 @@ function update(dt) {
   once('lid', now >= T.lid, () => music.chord([60, 64, 67, 71, 72, 76, 79, 84], 0.11, { vol: 0.18, len: 2.6 }));
   const want = Math.floor(clamp((now - T.lid - 0.1) / 1.6) * 38);
   while (state.spawned < want) {
-    hearts.spawn();
+    treats.spawn();
     state.spawned++;
   }
-  if (hearts.items.length) {
+  if (treats.items.length) {
     const n = Math.max(1, Math.round(dt / 0.0085));
-    for (let i = 0; i < n; i++) hearts.step(dt / n);
+    for (let i = 0; i < n; i++) treats.step(dt / n);
   }
-  hearts.draw();
+  treats.draw();
   once('end', now >= T.wide + 0.8, () => {
     $('after').hidden = false;
     document.body.classList.add('done');
@@ -502,10 +509,25 @@ function update(dt) {
 }
 
 /* ---------- Styring ---------- */
+// Lyd og gyro kan bare slås på fra et trykk. På iPhone kommer det et spørsmål
+// om bevegelse, og da venter animasjonen til det er besvart.
+let asking = false;
+async function begin() {
+  if (asking) return;
+  music.start();
+  if (gyro.mustAsk && !calm) {
+    asking = true;
+    await gyro.ask();
+    asking = false;
+  }
+  open();
+}
+
 function open() {
   if (state.T >= 0) return;
   state.T = 0;
   music.start();
+  pull.target = 0;
   music.chord([72, 76, 79, 83, 84], 0.07, { vol: 0.14 });
   $('open').hidden = true;
   $('sound').hidden = false;
@@ -520,7 +542,7 @@ function finish() {
 function replay() {
   Object.assign(state, { T: -1, t: 0, pulse: [], spawned: 0, cue: 0, fired: {}, dotAt: undefined, cut0: undefined, cut1: undefined });
   passed.fill(-1);
-  hearts.reset();
+  treats.reset();
   pull.target = pull.w = 0;
   look.ox = look.oy = 0;
   $('after').hidden = true;
@@ -530,8 +552,8 @@ function replay() {
 }
 
 function more() {
-  for (let i = 0; i < 9; i++) hearts.spawn();
-  music.chord([72 + [0, 4, 7][hearts.next % 3], 84], 0.06, { vol: 0.14 });
+  for (let i = 0; i < 9; i++) treats.spawn();
+  music.chord([72 + [0, 4, 7][treats.next % 3], 84], 0.06, { vol: 0.14 });
 }
 
 const ray = new THREE.Raycaster();
@@ -582,7 +604,7 @@ canvas.addEventListener('pointermove', (e) => {
       const { x, y, z } = bow.worldToLocal(hit).sub(drag.from).clampLength(0, 2);
       Object.assign(pull, { x, y, z });
     }
-    if (pull.amount >= 1) {
+    if (pull.amount >= 1 && !(gyro.mustAsk && !calm)) {
       drag.bow = false;
       open();
     }
@@ -594,14 +616,16 @@ canvas.addEventListener('pointermove', (e) => {
 const up = (e) => {
   if (!drag.on) return;
   drag.on = false;
-  pull.target = 0;
-  if (e.type === 'pointercancel' || drag.moved > 10) return;
-  if (state.T < 0) {
-    if (drag.bow) open();
+  if (state.T < 0 && drag.bow && e.type === 'pointerup' && (pull.amount >= 1 || drag.moved <= 10)) {
+    // Safari godtar berøring først ved touchend
+    if (e.pointerType === 'touch') drag.release = true;
+    else begin();
     return;
   }
+  pull.target = 0;
+  if (e.type === 'pointercancel' || drag.moved > 10) return;
   if (state.T < T.done) return;
-  // Trykk på båndet gir en bølge, trykk ellers gir hjerter
+  // Trykk på båndet gir en bølge, trykk ellers gir mer fra esken
   aim(e);
   let best = 1;
   let s = 0;
@@ -619,12 +643,17 @@ const up = (e) => {
 };
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('touchend', () => {
+  if (drag.release) begin();
+  else if (state.T >= 0) music.start();
+  drag.release = false;
+});
 canvas.addEventListener('pointerleave', () => {
   hover.tw = 0;
   look.tx = look.ty = 0;
 });
 
-$('open').addEventListener('click', open);
+$('open').addEventListener('click', begin);
 $('again').addEventListener('click', replay);
 $('more').addEventListener('click', more);
 $('sound').addEventListener('click', () => {
@@ -650,8 +679,8 @@ function resize() {
       for (let i = 0; i * ds <= head && i < writer.rows; i++) passed[i] = state.T - 3;
     }
   }
-  hearts.half = Math.min(8, (fit(L.view) * Math.tan(THREE.MathUtils.degToRad(15)) * camera.aspect) * 0.93);
-  hearts.scale = L.wide ? 1.15 : 1;
+  treats.half = Math.min(8, (fit(L.view) * Math.tan(THREE.MathUtils.degToRad(15)) * camera.aspect) * 0.93);
+  treats.scale = L.wide ? 1.15 : 1;
   setCamera(-1);
 }
 addEventListener('resize', resize);
@@ -678,7 +707,7 @@ setCamera(-1);
 document.body.classList.add('ready');
 if (DEV) {
   window.glad = {
-    state, open, update, renderer, camera, hearts, writer, layout: () => L,
+    state, open, gyro, update, renderer, camera, treats, writer, layout: () => L,
     run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
     draw: () => renderer.render(scene, camera),
   };
