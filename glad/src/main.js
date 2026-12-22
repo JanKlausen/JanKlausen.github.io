@@ -38,8 +38,7 @@ const sun = new THREE.DirectionalLight('#fff8f0', 2.4);
 sun.position.set(-6.5, 12, 13);
 sun.target.position.set(0, 5.5, 0);
 sun.castShadow = true;
-const res = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
-sun.shadow.mapSize.set(res, res);
+sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -9, near: 2, far: 40 });
 sun.shadow.normalBias = 0.03;
 sun.shadow.bias = -0.0004;
@@ -86,26 +85,27 @@ bow.rotation.x = 0.25;
 bow.scale.setScalar(0.78);
 gift.add(bow);
 const loops = [[-1, 1, 0.12], [1, 1, 0.12]].map(([side, size, turn]) => {
-  const r = new Ribbon(64, BOW, silk, { cup: 0.015 });
+  const r = new Ribbon(110, BOW, silk, { cup: 0.015, shaded: false });
   r.mesh.rotation.y = side * turn;
   bow.add(r.mesh);
   return { r, side, size };
 });
 const tails = [-1, 1].map((side) => {
-  const r = new Ribbon(48, BOW, silk, { cup: 0.02, notch: 0.15 });
+  const r = new Ribbon(90, BOW, silk, { cup: 0.02, notch: 0.15, shaded: false });
   bow.add(r.mesh);
   return { r, side };
 });
-const knot = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), silk);
+const knot = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), lacquer(COLOR.ribbon));
 knot.castShadow = knot.receiveShadow = true;
 knot.position.set(0, 0.02, 0.06);
+knot.rotation.x = Math.PI / 2 + 0.25;
 bow.add(knot);
 
 const tmp = V(0, 0, 0);
 function shapeBow(loop, tail, pull, time) {
   const breathe = Math.sin(time * 1.7) * 0.025 * live;
   bow.visible = loop > 0.03 || tail > 0.03;
-  knot.scale.set(0.17, 0.17, 0.13).multiplyScalar(clamp(loop * 1.6 + 0.1, 0.001, 1));
+  knot.scale.set(0.17, 0.13, 0.17).multiplyScalar(clamp(loop * 1.6 + 0.1, 0.001, 1));
   if (!bow.visible) return;
   for (const { r, side, size } of loops) {
     r.mesh.visible = loop > 0.03;
@@ -151,19 +151,19 @@ function shapeBow(loop, tail, pull, time) {
 }
 
 /* ---------- Skriften ---------- */
-const writer = new Ribbon(1900, HW, silk, { notch: 0.17, cup: 0.02 });
+const writer = new Ribbon(2600, HW, silk, { notch: 0.17, cup: 0.02, shaded: false });
 scene.add(writer.mesh);
 // Når skriften er lagt, klippes båndet mellom ordene. Bitene deler samme bane.
 const pieces = [writer, 1, 2].map((r) => {
   if (r === writer) return r;
-  const c = new Ribbon(writer.rows, HW, silk, { notch: 0.17, cup: 0.02 });
+  const c = new Ribbon(writer.rows, HW, silk, { notch: 0.17, cup: 0.02, shaded: false });
   c.P = writer.P;
   c.W = writer.W;
   scene.add(c.mesh);
   return c;
 });
 const passed = new Float32Array(writer.rows);
-const dot = new THREE.Mesh(new THREE.SphereGeometry(0.95, 48, 32), lacquer('#fff', shellTexture()));
+const dot = new THREE.Mesh(new THREE.SphereGeometry(0.95, 72, 48), lacquer('#fff', shellTexture()));
 dot.material.roughness = 0.45;
 dot.material.clearcoat = 0.35;
 dot.castShadow = true;
@@ -657,7 +657,9 @@ $('sound').addEventListener('click', () => {
 });
 
 /* ---------- Størrelse og løkke ---------- */
-let quality = Math.min(devicePixelRatio || 1, 2);
+// Full skjermoppløsning, opp til 3x. Går bare ned hvis det faktisk gir jevnere bevegelse.
+let quality = Math.min(devicePixelRatio || 1, 3);
+const floor = Math.min(quality, 1.75);
 function resize() {
   const w = innerWidth;
   const h = innerHeight;
@@ -683,16 +685,29 @@ addEventListener('resize', resize);
 resize();
 
 let last = 0;
-let slow = 0;
+const pace = { avg: 16, next: 2500, before: null, locked: false };
+function setQuality(q) {
+  quality = q;
+  renderer.setPixelRatio(q);
+}
+function adapt(ms) {
+  const d = ms - last;
+  if (d < 200) pace.avg = lerp(pace.avg, d, 0.05);
+  if (pace.locked || ms < pace.next) return;
+  const { before, avg } = pace;
+  if (before && avg > before.avg * 0.88) {
+    // Hjalp ikke, for eksempel fordi strømsparing låser til 30 bilder i sekundet: tilbake til skarpt bilde
+    setQuality(before.q);
+    pace.locked = true;
+  } else if (avg > 25 && quality > floor) {
+    pace.before = { q: quality, avg };
+    setQuality(Math.max(floor, quality - 0.5));
+    pace.next = ms + 1800;
+  } else pace.before = null;
+}
 function frame(ms) {
   const dt = Math.min(0.05, (ms - last) / 1000 || 0);
-  // Senk oppløsningen hvis enheten ikke henger med
-  slow = lerp(slow, ms - last > 26 && ms - last < 200 ? 1 : 0, 0.04);
-  if (slow > 0.7 && quality > 1) {
-    quality = Math.max(1, quality - 0.35);
-    slow = 0;
-    renderer.setPixelRatio(quality);
-  }
+  adapt(ms);
   last = ms;
   update(dt);
   renderer.render(scene, camera);

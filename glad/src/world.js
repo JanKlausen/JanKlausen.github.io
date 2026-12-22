@@ -30,7 +30,7 @@ export function studio(renderer) {
   add('#ffe9d0', 3, 3, 3, 2, 1, 12);
   add('#5b5348', 1, 24, 24, 0, -9, 0);
   const pm = new THREE.PMREMGenerator(renderer);
-  const t = pm.fromScene(s, 0.03).texture;
+  const t = pm.fromScene(s, 0.012, 0.1, 100, { size: 512 }).texture;
   pm.dispose();
   return t;
 }
@@ -89,7 +89,7 @@ function weave() {
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
 }
 
@@ -113,9 +113,10 @@ export function satin() {
 // Macadamiaskall: brunt med fine prikker og et lyst merke der nøtta satt fast.
 export function shellTexture() {
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 512;
+  c.width = 2048;
+  c.height = 1024;
   const x = c.getContext('2d');
+  x.scale(2, 2);
   x.fillStyle = '#a06a3c';
   x.fillRect(0, 0, 1024, 512);
   const r = rng(8);
@@ -133,7 +134,7 @@ export function shellTexture() {
   x.fillRect(170, 170, 172, 172);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -149,7 +150,7 @@ const tint = (g, color) => {
 
 // Halv nøtt: skall med tykk kant og den lyse kjernen inni, åpningen mot +z
 export function halfNut() {
-  const lathe = (pts, color) => tint(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 32).rotateX(Math.PI / 2), color);
+  const lathe = (pts, color) => tint(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 48).rotateX(Math.PI / 2), color);
   const arc = (r, from, to) =>
     Array.from({ length: 13 }, (_, i) => {
       const a = from + ((to - from) * i) / 12;
@@ -159,7 +160,7 @@ export function halfNut() {
     lathe(arc(0.88, -Math.PI / 2, 0), '#94603a'),
     lathe([[0.88, 0], [0.86, 0.03], [0.74, 0.03], [0.72, 0]], '#c99a66'),
     lathe(arc(0.72, 0, -Math.PI / 2), '#6b3f20'),
-    tint(new THREE.SphereGeometry(0.62, 24, 16).translate(0, 0, -0.04), '#f3e2bf'),
+    tint(new THREE.SphereGeometry(0.62, 36, 24).translate(0, 0, -0.04), '#f3e2bf'),
   ]);
 }
 
@@ -180,12 +181,12 @@ function glyph(ch) {
   if (!geoCache[ch]) {
     const g = new THREE.ExtrudeGeometry(shapesOf(ch), {
       depth: 0.16,
-      curveSegments: 5,
+      curveSegments: 14,
       bevelEnabled: true,
       bevelThickness: 0.018,
       bevelSize: 0.012,
       bevelOffset: -0.006,
-      bevelSegments: 3,
+      bevelSegments: 5,
     });
     g.translate(-FONT[ch].w / 2, 0, -0.08);
     geoCache[ch] = g;
@@ -228,12 +229,13 @@ export const JAR = { scale: 1.2, r: 0.95, h: 1.72, neck: 0.8, lidR: 0.88, lidH: 
 // Etiketten er den samme som på det ekte glasset
 function label() {
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 922;
+  c.width = 2048;
+  c.height = 1844;
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   const x = c.getContext('2d');
+  x.scale(2, 2);
   const draw = () => {
     x.fillStyle = '#fff';
     x.fillRect(0, 0, 1024, 922);
@@ -252,8 +254,8 @@ function label() {
 
 export function jar() {
   const { r, h, neck, lidR, lidH } = JAR;
-  const lathe = (pts, mat) => new THREE.Mesh(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 72), mat);
-  const round = (cx, cy, rad, from, to, n = 8) =>
+  const lathe = (pts, mat) => new THREE.Mesh(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 160), mat);
+  const round = (cx, cy, rad, from, to, n = 16) =>
     Array.from({ length: n + 1 }, (_, i) => {
       const a = from + ((to - from) * i) / n;
       return [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad];
@@ -264,7 +266,7 @@ export function jar() {
   const q = r - 0.05;
   // Smøret, med en virvel på toppen
   const swirl = [[0.72, h - 0.13], [0.66, h - 0.07], [0.55, h - 0.1], [0.46, h - 0.15], [0.36, h - 0.08], [0.26, h - 0.1], [0.17, h - 0.12], [0.08, h - 0.02], [0, h + 0.03]];
-  const top = new THREE.SplineCurve(swirl.map((p) => new THREE.Vector2(...p))).getPoints(40).map((p) => [Math.max(0, p.x), p.y]);
+  const top = new THREE.SplineCurve(swirl.map((p) => new THREE.Vector2(...p))).getPoints(90).map((p) => [Math.max(0, p.x), p.y]);
   const butter = lathe([[0, 0.07], ...round(q - 0.14, 0.21, 0.14, -H, 0), ...round(q - 0.2, h - 0.36, 0.2, 0, H * 0.9), [0.73, h - 0.14], ...top], cream);
   butter.castShadow = butter.receiveShadow = true;
   const glass = new THREE.MeshPhysicalMaterial({
@@ -290,7 +292,7 @@ export function jar() {
   const metal = new THREE.MeshPhysicalMaterial({ color: '#1b1b1b', roughness: 0.38, metalness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.25, side: THREE.DoubleSide });
   const cap = lathe([[lidR - 0.06, 0], [lidR, 0.015], ...round(lidR - 0.05, lidH - 0.05, 0.05, 0, H), [lidR - 0.16, lidH], [lidR - 0.18, lidH - 0.02], [0, lidH - 0.02]], metal);
   cap.castShadow = cap.receiveShadow = true;
-  const ribs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.012, 0.012, lidH - 0.12, 6), metal, 90);
+  const ribs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.012, 0.012, lidH - 0.12, 10), metal, 90);
   const m = new THREE.Matrix4();
   for (let i = 0; i < 90; i++) ribs.setMatrixAt(i, m.makeTranslation(Math.sin((i / 45) * Math.PI) * lidR, lidH / 2, Math.cos((i / 45) * Math.PI) * lidR));
   lid.add(cap, ribs);

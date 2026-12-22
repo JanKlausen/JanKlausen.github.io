@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 
-const COLS = 7;
+const COLS = 11;
 
 // Et silkebånd som følger en midtlinje. Geometrien regnes ut på nytt hver bilderute,
 // slik at båndet kan gli, bølge og få svalehale i endene.
 export class Ribbon {
-  constructor(rows, halfWidth, material, { notch = 0, cup = 0.03, repeat = 4 } = {}) {
+  constructor(rows, halfWidth, material, { notch = 0, cup = 0.03, repeat = 4, shaded = true } = {}) {
     Object.assign(this, { rows, hw: halfWidth, notch, cup, repeat });
     this.P = new Float32Array(rows * 3);
     this.W = new Float32Array(rows * 3);
@@ -28,13 +28,14 @@ export class Ribbon {
     g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, material);
     this.mesh.frustumCulled = false;
-    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = shaded;
   }
 
   // Legger båndet langs en kurve. widthAt(u, tangent, ut) gir retningen på tvers.
   setCurve(curve, widthAt) {
     const n = this.rows;
-    curve.arcLengthDivisions = Math.max(200, n);
+    curve.arcLengthDivisions = n * 6; // fint nok til at overflaten blir helt jevn
     curve.updateArcLengths();
     this.length = curve.getLength();
     const p = new THREE.Vector3();

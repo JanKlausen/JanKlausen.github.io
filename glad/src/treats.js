@@ -4,10 +4,10 @@ import { rng } from './util.js';
 
 const G = 11;
 const KINDS = [
-  { geo: () => new THREE.SphereGeometry(0.88, 28, 18), map: shellTexture, lean: -0.5, colors: ['#ffffff', '#e8d6c6', '#fff1dd'] },
-  { geo: halfNut, lean: -0.75, paint: true, colors: ['#ffffff'] },
-  { geo: () => new THREE.SphereGeometry(0.66, 24, 16).scale(1, 0.93, 1), lean: 0, colors: ['#f3e2bf', '#ead2a4', '#f7ead0'] },
-  { geo: () => new THREE.SphereGeometry(0.88, 28, 18), map: shellTexture, lean: 0.4, colors: ['#f0ddcb', '#ffffff'] },
+  { geo: () => new THREE.SphereGeometry(0.88, 44, 28), map: shellTexture, lean: -0.5, spin: 3, sit: 1, colors: ['#ffffff', '#e8d6c6', '#fff1dd'] },
+  { geo: halfNut, lean: -0.75, spin: 0.35, sit: 0.8, paint: true, colors: ['#ffffff'] },
+  { geo: () => new THREE.SphereGeometry(0.66, 36, 24).scale(1, 0.93, 1), lean: 0, spin: 1, sit: 0.72, colors: ['#f3e2bf', '#ead2a4', '#f7ead0'] },
+  { geo: () => new THREE.SphereGeometry(0.88, 44, 28), map: shellTexture, lean: 0.4, spin: 3, sit: 1, colors: ['#f0ddcb', '#ffffff'] },
 ];
 
 // Macadamianøtter som drysser ned og blir liggende rundt glasset.
@@ -52,7 +52,7 @@ export class Treats {
   spawn() {
     const r = this.rand;
     const h = this.items[this.next] || (this.items[this.next] = { p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() });
-    h.lean = KINDS[this.next % KINDS.length].lean;
+    Object.assign(h, KINDS[this.next % KINDS.length]);
     this.next = (this.next + 1) % this.max;
     h.r = (0.18 + r() * 0.06) * this.scale;
     h.p.set((r() * 2 - 1) * this.half * 0.85, this.top + r() * 3, -0.4 + r() * 4);
@@ -71,7 +71,7 @@ export class Treats {
       if (h.rest > 0.6) continue;
       h.v.y -= G * dt;
       h.p.addScaledVector(h.v, dt);
-      const lim = h.r * 0.75;
+      const lim = h.r * h.sit;
       if (h.p.y < lim) {
         h.p.y = lim;
         h.v.y = h.v.y < -0.9 ? -h.v.y * 0.32 : 0;
@@ -106,7 +106,7 @@ export class Treats {
       if (w > 0.01) h.q.premultiply(this.dq.setFromAxisAngle(this.ax.copy(h.w).divideScalar(w), w * dt));
       if (h.low && h.v.lengthSq() < 0.5) {
         // Legg seg til ro, lent bakover mot kameraet
-        this.flat.setFromEuler(new THREE.Euler(h.lean, h.yaw * 0.35, h.yaw * 0.4, 'YXZ'));
+        this.flat.setFromEuler(new THREE.Euler(h.lean, h.yaw * h.spin, h.yaw * 0.4, 'YXZ'));
         h.q.slerp(this.flat, Math.min(1, dt * 7));
         h.rest += h.v.lengthSq() < 0.05 ? dt : 0;
       }
@@ -125,8 +125,8 @@ export class Treats {
         if (d2 >= R * R || d2 < 1e-8) continue;
         const d = Math.sqrt(d2);
         const k = ((R - d) / d) * 0.5;
-        a.p.x -= dx * k; a.p.y = Math.max(a.r * 0.75, a.p.y - dy * k); a.p.z -= dz * k;
-        b.p.x += dx * k; b.p.y = Math.max(b.r * 0.75, b.p.y + dy * k); b.p.z += dz * k;
+        a.p.x -= dx * k; a.p.y = Math.max(a.r * a.sit, a.p.y - dy * k); a.p.z -= dz * k;
+        b.p.x += dx * k; b.p.y = Math.max(b.r * b.sit, b.p.y + dy * k); b.p.z += dz * k;
         const vn = ((b.v.x - a.v.x) * dx + (b.v.y - a.v.y) * dy + (b.v.z - a.v.z) * dz) / d2;
         if (vn < 0) {
           const q = vn * 0.65;
