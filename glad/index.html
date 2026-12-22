@@ -2,33 +2,102 @@
 <html lang="nb">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Glad i dere</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Til deg</title>
+<meta name="claude:search" content="En interaktiv 3D-hilsen til et glass hjemmelaget macadamiasmør. Dra i sløyfen, så skriver silkebåndet en hilsen i lufta. Etterpå åpnes en side med tips til hvordan smøret kan brukes.">
+<meta name="description" content="Åpnes med omhu. Eller bare dra i sløyfen.">
+<meta name="theme-color" content="#14251d">
+<meta property="og:title" content="Til deg">
+<meta property="og:description" content="Åpnes med omhu. Eller bare dra i sløyfen.">
+<meta property="og:image" content="https://janklausen.github.io/glad/deling.jpg">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%237a4522'/%3E%3Ccircle cx='13' cy='12' r='4' fill='%23f0dcb8'/%3E%3C/svg%3E">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#FFFFFF,#111111);--ink:light-dark(#111111,#F5F5F5);--red:#E0322B}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Space Grotesk',system-ui,sans-serif;overflow-x:clip}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@font-face{font-family:"Space Grotesk";font-weight:700;src:url(grotesk-700.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Space Grotesk";font-weight:500;src:url(grotesk-500.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Inter;src:url(inter-400.woff2) format("woff2");font-display:swap}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:#14251d;color:#fff;font:500 17px/1.4 "Space Grotesk",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;opacity:0;transition:opacity .8s;user-select:none;-webkit-user-select:none}
+.ready canvas{opacity:1}
+.message{position:fixed;inset:0;margin:0;display:grid;place-content:center;padding:24px;text-align:center;font-size:clamp(34px,9vw,84px);line-height:1.05;font-weight:700;letter-spacing:-.02em}
+.message span{opacity:0}
+.fallback .message span{opacity:1}
+.ready .message{clip-path:inset(50%);pointer-events:none}
+.fallback canvas,.fallback .controls,.fallback #close{display:none}
+body.fallback{height:auto;overflow:auto}
+html:has(.fallback){overflow:auto}
+.fallback .message{position:static;min-height:70vh}
+button{font:inherit;white-space:nowrap;min-height:48px;padding:10px 24px;border:0;border-radius:99px;background:#fff;color:#111;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.done button:focus-visible{outline-color:#111}
+[hidden]{display:none!important}
+.controls{opacity:0;transition:opacity .6s 1.4s}
+.ready .controls{opacity:1}
+.bottom{position:fixed;left:0;right:0;bottom:max(20px,env(safe-area-inset-bottom));display:flex;justify-content:center;gap:12px;padding:0 16px;pointer-events:none}
+.bottom button{pointer-events:auto}
+#after{display:flex;gap:12px;animation:in .6s}
+#more{background:#111;color:#fff}
+#again{width:48px;padding:0;display:grid;place-items:center}
+#sound{width:48px;padding:0;display:grid;place-items:center}
+#sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on{display:none}
+#tips{width:min(100%,560px);max-width:none;max-height:min(86dvh,760px);margin:auto auto 0;padding:28px 24px max(28px,env(safe-area-inset-bottom));border:0;background:#fff;color:#111;overflow-y:auto;overscroll-behavior:contain;font:400 17px/1.5 Inter,system-ui,sans-serif}
+.fallback #tips{display:block;position:static;max-height:none}
+#tips[open]{animation:in .35s}
+#tips::backdrop{background:rgba(17,17,17,.45)}
+#tips h2{margin:0 56px 0 0;font:700 32px/1.08 "Space Grotesk",sans-serif;letter-spacing:-.02em;text-wrap:balance}
+#tips h2+p{margin:12px 0 0}
+#tips h2+p::after{content:"";display:block;width:32px;height:3px;margin:22px 0 6px;background:#111}
+#tips h3{margin:20px 0 2px;font:700 19px/1.3 "Space Grotesk",sans-serif}
+#tips h3+p{margin:0}
+#tips small{display:block;margin-top:26px;font-size:15px;line-height:1.5}
+#close{position:sticky;float:right;top:0;width:48px;height:48px;margin:-8px -8px 0 0;padding:0;background:#fff;color:#111;display:grid;place-items:center}
+#close:focus-visible{outline-color:#111}
+@media (min-width:700px){#tips{margin:auto}}
+@keyframes in{from{opacity:0;transform:translateY(12px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<style>
-main{min-height:100%;display:grid;place-items:center;padding:32px 20px}
-.card{display:flex;flex-direction:column;align-items:center;gap:28px;text-align:center}
-svg{width:min(52vw,260px);height:auto;animation:beat 1.6s ease-in-out infinite;transform-origin:50% 55%}
-h1{margin:0;font-weight:700;font-size:clamp(44px,13vw,96px);line-height:1.02;letter-spacing:-0.03em}
-.rule{width:40px;height:4px;background:var(--ink)}
-@keyframes beat{0%,100%{transform:scale(1)}12%{transform:scale(1.08)}24%{transform:scale(1)}36%{transform:scale(1.05)}}
-</style>
-<main>
-<div class="card">
-<svg viewBox="0 0 100 90" role="img" aria-label="Hjerte"><path d="M50 86 C20 64 4 48 4 28 C4 13 15 3 29 3 C39 3 46 9 50 17 C54 9 61 3 71 3 C85 3 96 13 96 28 C96 48 80 64 50 86 Z" fill="var(--red)"></path></svg>
-<h1>Glad i dere</h1>
-<div class="rule"></div>
+<h1 class="message"><span>Hvis du leser dette, er jeg glad i deg</span></h1>
+<canvas id="scene" aria-hidden="true"></canvas>
+<div class="controls">
+  <div class="bottom">
+    <button id="open" type="button">Dra i sløyfen</button>
+    <div id="after" hidden>
+      <button id="more" type="button">Tips til smøret</button>
+      <button id="again" type="button" aria-label="Se igjen"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.500 12a7.500 7.500 0 1 0 2.400-5.500L4 9"/><path d="M4 4.500V9h4.500"/></svg></button>
+    </div>
+    <button id="sound" type="button" aria-label="Lyd" aria-pressed="true" hidden>
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500Z" fill="currentColor"/><path class="on" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/><path class="off" d="m16 9.500 5 5m0-5-5 5"/></svg>
+    </button>
+  </div>
 </div>
-</main>
+<dialog id="tips" aria-labelledby="tips-t">
+  <button id="close" type="button" aria-label="Lukk"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <h2 id="tips-t">Slik bruker du smøret</h2>
+  <p>Kort oppsummert: det meste. Litt mer utfyllende:</p>
+  <h3>Rør først</h3>
+  <p>Oljen legger seg på toppen når smøret står. Det er helt naturlig og gir ikke rett til reklamasjon.</p>
+  <h3>På ristet brød</h3>
+  <p>Smør tykt, og ha på litt honning og flaksalt. Banan går også, hvis du vil kalle det frokost.</p>
+  <h3>I pastaen</h3>
+  <p>Visp to spiseskjeer per person med litt varmt pastavann, sitron og revet hvitløk. Da har du en kremet saus uten fløte, og en god grunn til å virke kokkekyndig.</p>
+  <h3>Til fisk og grønnsaker</h3>
+  <p>Rør ut med sitronsaft og litt vann til det renner av skjeen. Ha det over ovnsbakt torsk, brokkoli eller gulrøtter rett før servering.</p>
+  <h3>På grøt, yoghurt eller is</h3>
+  <p>En skje på toppen holder. Vaniljeis med macadamiasmør og en klype salt er en fullverdig dessert.</p>
+  <h3>I bakst</h3>
+  <p>Bytt ut peanøttsmøret i cookies, og bruk hvit sjokolade. Du kommer ikke til å bytte tilbake.</p>
+  <h3>Rett fra glasset</h3>
+  <p>Med skje, stående foran kjøleskapet. Den vanligste metoden.</p>
+  <h3>Slik holder det seg</h3>
+  <p>Skru lokket godt på, og bruk ren skje. Det holder seg lengst i kjøleskapet, men blir fastere der, så ta det ut en stund før bruk.</p>
+  <small>Inneholder nøtter. 99 %, faktisk. Macadamia er giftig for hunder, så her slipper du å dele.</small>
+</dialog>
+<noscript><style>.message span{opacity:1}canvas,.controls{display:none}</style></noscript>
+<script>addEventListener('error',function(){if(!document.body.classList.contains('ready'))document.body.classList.add('fallback')},true)</script>
+<script src="app.js"></script>
 </body>
 </html>
