@@ -4,7 +4,7 @@ import { Ribbon } from './ribbon.js';
 import { Gyro } from './gyro.js';
 import { Treats } from './treats.js';
 import { MusicBox } from './sound.js';
-import { BOX, COLOR, backdrop, giftBox, lacquer, letters, place, satin, smileTexture, studio } from './world.js';
+import { COLOR, JAR, backdrop, jar, lacquer, letters, place, satin, shellTexture, studio } from './world.js';
 import { clamp, elastic, hermite, lerp, outBack, smooth } from './util.js';
 
 const TEXT = 'Hvis du leser dette, er jeg';
@@ -58,41 +58,34 @@ scene.add(textGroup);
 /* ---------- Gaven ---------- */
 const gift = new THREE.Group();
 gift.position.copy(BOXPOS);
-gift.rotation.y = -0.42;
+gift.scale.setScalar(JAR.scale);
 scene.add(gift);
-const { body, top: lid, topY } = giftBox();
+const { body, lid, glass, lidY } = jar();
+glass.envMap = scene.environment;
 gift.add(body, lid);
 
-const bands = [];
-{
-  const e = BOX.w / 2 + BOX.over + 0.012;
-  const b = BOX.w / 2 + 0.012;
-  const y1 = 0.014;
-  const y2 = -BOX.lid;
-  const floor = -topY + 0.01;
-  // Fra toppen av lokket og ned langs siden: i lokkets koordinater
-  const line = [[0, y1], [e - 0.09, y1], [e - 0.02, y1 - 0.02], [e, y1 - 0.09], [e, y2 + 0.04], [e - 0.01, y2 - 0.02], [b, y2 - 0.07], [b, floor]];
-  for (let k = 0; k < 4; k++) {
-    const dir = V(Math.cos((k * Math.PI) / 2), 0, Math.sin((k * Math.PI) / 2));
-    const across = V(-dir.z, 0, dir.x);
-    const lift = k % 2 ? 0.006 : 0;
-    const path = new THREE.CurvePath();
-    const q = line.map(([r, y]) => dir.clone().multiplyScalar(r + lift).setY(y + lift));
-    for (let i = 1; i < q.length; i++) path.add(new THREE.LineCurve3(q[i - 1], q[i]));
-    path.arcLengthDivisions = 400;
-    const r = new Ribbon(90, HW, silk, { cup: 0.004 });
-    r.setCurve(path, (u, t, w) => w.copy(across));
-    r.mesh.position.y = topY;
-    gift.add(r.mesh);
-    bands.push(r);
-  }
-}
+// Bånd rundt halsen: to halvdeler fra sløyfen og bakover
+const NECK = JAR.h - 0.14;
+const neckR = JAR.r - 0.03;
+const bands = [-1, 1].map((side) => {
+  const r = new Ribbon(70, 0.11, silk, { cup: 0.012 });
+  const pts = Array.from({ length: 25 }, (_, i) => {
+    const a = (i / 24) * Math.PI;
+    return V(Math.sin(a) * neckR * side, 0, Math.cos(a) * neckR);
+  });
+  r.setCurve(new THREE.CatmullRomCurve3(pts), (u, t, w) => w.set(0, side, 0));
+  r.mesh.position.y = NECK;
+  gift.add(r.mesh);
+  return r;
+});
 
-// Sløyfen: to løkker og to ender, bygget rundt knuten i (0, topY, 0)
+// Sløyfen: to løkker og to ender, bygget foran på halsen
 const bow = new THREE.Group();
-bow.position.y = topY + 0.05;
+bow.position.set(0, NECK, neckR + 0.06);
+bow.rotation.x = 0.25;
+bow.scale.setScalar(0.78);
 gift.add(bow);
-const loops = [[-1, 1, 0.12], [1, 1, 0.12], [-1, 0.74, -0.75], [1, 0.74, -0.75]].map(([side, size, turn]) => {
+const loops = [[-1, 1, 0.12], [1, 1, 0.12]].map(([side, size, turn]) => {
   const r = new Ribbon(64, BOW, silk, { cup: 0.015 });
   r.mesh.rotation.y = side * turn;
   bow.add(r.mesh);
@@ -105,14 +98,14 @@ const tails = [-1, 1].map((side) => {
 });
 const knot = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), silk);
 knot.castShadow = knot.receiveShadow = true;
-knot.position.set(0, 0.08, 0.06);
+knot.position.set(0, 0.02, 0.06);
 bow.add(knot);
 
 const tmp = V(0, 0, 0);
 function shapeBow(loop, tail, pull, time) {
   const breathe = Math.sin(time * 1.7) * 0.025 * live;
   bow.visible = loop > 0.03 || tail > 0.03;
-  knot.scale.set(0.21, 0.17, 0.2).multiplyScalar(clamp(loop * 1.6 + 0.1, 0.001, 1));
+  knot.scale.set(0.17, 0.17, 0.13).multiplyScalar(clamp(loop * 1.6 + 0.1, 0.001, 1));
   if (!bow.visible) return;
   for (const { r, side, size } of loops) {
     r.mesh.visible = loop > 0.03;
@@ -139,19 +132,19 @@ function shapeBow(loop, tail, pull, time) {
     if (tail <= 0.03) continue;
     const p = [
       V(0, 0, 0.04),
-      V(side * 0.2, 0.12, 0.3),
-      V(side * 0.36, 0.06, 0.66),
-      V(side * 0.46, 0.04, 0.98),
-      V(side * 0.52, -0.2, 1.17),
-      V(side * 0.56 + breathe, -0.52, 1.14),
-      V(side * 0.7 + breathe, -0.86, 1.2),
+      V(side * 0.16, -0.08, 0.14),
+      V(side * 0.4, -0.3, 0.13),
+      V(side * 0.6, -0.56, 0.02),
+      V(side * 0.72 + breathe, -0.82, -0.02),
+      V(side * 0.84 + breathe, -1.06, 0.0),
+      V(side * 1.02 + breathe, -1.28, 0.06),
     ];
     if (side > 0 && pull.w > 0) {
       // Enden følger fingeren
       p.forEach((v, i) => v.addScaledVector(tmp.set(pull.x, pull.y, pull.z), pull.w * (i / 6) ** 1.3));
     }
     r.setCurve(new THREE.CatmullRomCurve3(p, false, 'centripetal'), (u, t, w) =>
-      w.set(1, 0.1 * side, side * 0.25).addScaledVector(t, -tmp.set(1, 0.1 * side, side * 0.25).dot(t)).normalize(),
+      w.set(1, 0.5 * side, -side * 0.35).addScaledVector(t, -tmp.set(1, 0.5 * side, -side * 0.35).dot(t)).normalize(),
     );
     r.update(0, r.length * tail);
   }
@@ -170,7 +163,9 @@ const pieces = [writer, 1, 2].map((r) => {
   return c;
 });
 const passed = new Float32Array(writer.rows);
-const dot = new THREE.Mesh(new THREE.SphereGeometry(0.95, 48, 32), lacquer('#ffd02e', smileTexture()));
+const dot = new THREE.Mesh(new THREE.SphereGeometry(0.95, 48, 32), lacquer('#fff', shellTexture()));
+dot.material.roughness = 0.45;
+dot.material.clearcoat = 0.35;
 dot.castShadow = true;
 scene.add(dot);
 
@@ -179,7 +174,7 @@ scene.add(treats.group);
 
 let L; // gjeldende oppsett
 function layout(wide) {
-  const start = new THREE.Vector3(0, topY + 0.05, 0).add(BOXPOS);
+  const start = new THREE.Vector3(0, NECK, neckR + 0.08).multiplyScalar(JAR.scale).add(BOXPOS);
   let pts;
   let iAt;
   let textEnd;
@@ -239,7 +234,7 @@ function layout(wide) {
   const h = wide ? 1 : 1.25;
   const fly = [
     start.toArray(),
-    [0.05, start.y + 0.7, 1.3], [1.0 * k, start.y + 1.6 * h, 2.2], [0.4 * k, start.y + 2.7 * h, 3.4], [-1.2 * k, start.y + 2.3 * h, 2.9],
+    [0.05, start.y + 0.5, 2.7], [1.0 * k, start.y + 1.5 * h, 3.0], [0.4 * k, start.y + 2.7 * h, 3.4], [-1.2 * k, start.y + 2.3 * h, 2.9],
     [-1.4 * k, start.y + 1.3 * h, 1.7], [0.3 * k, start.y + 1.2 * h, 1.2], [2.3 * k, start.y + 2.3 * h, 1.8], [2.4 * k, start.y + 4.1 * h, 2.6],
     [0.2 * k, start.y + 4.9 * h, 2.4], [gx + 1.5, gy - 0.4, 0.2], [gx + 0.75, gy - 1.1, -0.9], [gx + 0.15, gy - 0.75, -1.0], [gx + 0.16, gy - 0.3, -0.7],
   ];
@@ -403,7 +398,7 @@ function setLetters() {
     mesh.scale.setScalar(s);
     mesh.rotation.set((1 - inn) * -1.4, e * Math.PI * 2, 0);
     mat.clearcoat = 0.5 * (1 - e);
-    mat.color.copy(col.copy(COLOR.cream).lerp(COLOR.ink, smooth(0.35, 0.65, e)));
+    mat.color.copy(col.copy(COLOR.white).lerp(COLOR.ink, smooth(0.35, 0.65, e)));
   });
 }
 
@@ -434,8 +429,10 @@ function update(dt) {
   const day = smooth(0.3, 2.6, now);
   wall.material.color.copy(COLOR.duskWall).lerp(COLOR.dayWall, day);
   wall.material.envMapIntensity = lerp(0.25, 0.6, day);
+  glass.envMapIntensity = lerp(0.45, 0.16, day);
+  glass.specularIntensity = lerp(1, 0.6, day);
   sun.intensity = lerp(0.75, 2.1, day);
-  spot.intensity = lerp(170, 0, day);
+  spot.intensity = lerp(230, 0, day);
   scene.environmentIntensity = lerp(0.5, 1, day);
 
   // Sløyfe og bånd rundt esken
@@ -468,28 +465,23 @@ function update(dt) {
 
   while (now >= 0 && state.cue < L.cues.length && head > L.cues[state.cue]) music.note(TUNE[state.cue++]);
 
-  // Prikken over i-en er et smilefjes
+  // Prikken over i-en er en macadamianøtt
   const iTime = state.dotAt;
   if (now >= 0 && iTime === undefined && head > L.cues[4] + 1.6) state.dotAt = now;
   const pop = iTime === undefined ? 0 : elastic(clamp((now - iTime) / 1.1));
-  // Et lite hopp i ny og ne
-  const b = (t * 0.45) % 1;
-  const hop = live * Math.max(0, Math.sin(clamp(b / 0.22) * Math.PI));
   dot.visible = pop > 0.001;
-  dot.position.set(L.iAt[0] + 0.42, L.iAt[1] + 1.72 + hop * 0.2, 0.2);
-  dot.scale.setScalar(Math.max(0.001, 0.37 * pop));
-  dot.rotation.set(0, (1 - clamp((now - (iTime ?? 0)) / 1.1)) ** 2 * 7 + Math.sin(t * 0.9) * 0.3 * live, -0.1 + hop * 0.25);
+  dot.position.set(L.iAt[0] + 0.42, L.iAt[1] + 1.72, 0.2);
+  dot.scale.setScalar(Math.max(0.001, 0.33 * pop));
+  dot.rotation.set(0, (1 - clamp((now - (iTime ?? 0)) / 1.1)) ** 2 * 7 + Math.sin(t * 0.9) * 0.35 * live - 0.3, -0.1);
   once('dot', iTime !== undefined, () => music.chord([76, 83], 0.07));
 
-  // Lokket spretter av og alt spretter ut
+  // Lokket spretter av og nøttene drysser
   const o = clamp((now - T.lid) / 1.15);
   const e = 1 - (1 - o) ** 2;
-  lid.position.set(lerp(0, 1.62, e), topY + Math.sin(o * Math.PI) * 1.7 + lerp(0, 0.93 - topY, o * o), lerp(0, -0.25, e));
-  lid.rotation.set(0, 0, -1.95 * e - Math.sin(o * Math.PI) * 0.5);
-  const shake = now > T.lid - 0.7 && now < T.lid ? Math.sin(now * 55) * 0.02 * smooth(T.lid - 0.7, T.lid, now) : 0;
-  gift.position.x = BOXPOS.x + shake;
+  lid.position.set(lerp(0, 1.42, e), lidY + Math.sin(o * Math.PI) * 1.3 + lerp(0, 0.86 - lidY, o * o), lerp(0, -0.1, e));
+  lid.rotation.set(0, smooth(T.lid - 1, T.lid, now) * -2.5 * (1 - e), -1.27 * e);
   once('lid', now >= T.lid, () => music.chord([60, 64, 67, 71, 72, 76, 79, 84], 0.11, { vol: 0.18, len: 2.6 }));
-  const want = Math.floor(clamp((now - T.lid - 0.1) / 1.6) * 38);
+  const want = Math.floor(clamp((now - T.lid - 0.3) / 1.8) * 34);
   while (state.spawned < want) {
     treats.spawn();
     state.spawned++;
@@ -552,7 +544,7 @@ function replay() {
 }
 
 function more() {
-  for (let i = 0; i < 9; i++) treats.spawn();
+  for (let i = 0; i < 7; i++) treats.spawn();
   music.chord([72 + [0, 4, 7][treats.next % 3], 84], 0.06, { vol: 0.14 });
 }
 
@@ -625,7 +617,7 @@ const up = (e) => {
   pull.target = 0;
   if (e.type === 'pointercancel' || drag.moved > 10) return;
   if (state.T < T.done) return;
-  // Trykk på båndet gir en bølge, trykk ellers gir mer fra esken
+  // Trykk på båndet gir en bølge, trykk ellers gir flere nøtter
   aim(e);
   let best = 1;
   let s = 0;
@@ -655,7 +647,10 @@ canvas.addEventListener('pointerleave', () => {
 
 $('open').addEventListener('click', begin);
 $('again').addEventListener('click', replay);
-$('more').addEventListener('click', more);
+const tips = $('tips');
+$('more').addEventListener('click', () => tips.showModal());
+$('close').addEventListener('click', () => tips.close());
+tips.addEventListener('click', (e) => e.target === tips && tips.close());
 $('sound').addEventListener('click', () => {
   const on = music.toggle();
   $('sound').setAttribute('aria-pressed', String(on));
@@ -679,6 +674,7 @@ function resize() {
       for (let i = 0; i * ds <= head && i < writer.rows; i++) passed[i] = state.T - 3;
     }
   }
+  treats.top = L.view.y + L.view.h / 2 + 0.5;
   treats.half = Math.min(8, (fit(L.view) * Math.tan(THREE.MathUtils.degToRad(15)) * camera.aspect) * 0.93);
   treats.scale = L.wide ? 1.15 : 1;
   setCamera(-1);

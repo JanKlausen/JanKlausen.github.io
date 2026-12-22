@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import FONT from './font.json';
 import { rng } from './util.js';
 
 export const COLOR = {
-  duskWall: new THREE.Color('#0f3a70'),
-  dayWall: new THREE.Color('#bfe4f5'),
-  cream: new THREE.Color('#fff0e4'),
-  ink: new THREE.Color('#123463'),
-  ribbon: new THREE.Color('#f0420f'),
+  duskWall: new THREE.Color('#14251d'),
+  dayWall: new THREE.Color('#efebe4'),
+  white: new THREE.Color('#ffffff'),
+  ink: new THREE.Color('#111111'),
+  ribbon: new THREE.Color('#0b6b4b'),
 };
 
 // Et lite fotostudio med lysbokser som gjenspeiles i silke og lakk.
@@ -28,7 +28,7 @@ export function studio(renderer) {
   add('#fff0dc', 5, 2, 10, 10, 2, 3);
   add('#ffffff', 6, 9, 1.4, 1, 10, -3);
   add('#ffe9d0', 3, 3, 3, 2, 1, 12);
-  add('#3a5068', 1, 24, 24, 0, -9, 0);
+  add('#5b5348', 1, 24, 24, 0, -9, 0);
   const pm = new THREE.PMREMGenerator(renderer);
   const t = pm.fromScene(s, 0.03).texture;
   pm.dispose();
@@ -102,7 +102,7 @@ export function satin() {
     sheen: 0.25,
     envMapIntensity: 1.25,
     sheenRoughness: 0.45,
-    sheenColor: new THREE.Color('#ffb27a'),
+    sheenColor: new THREE.Color('#8fd9b8'),
     bumpMap: weave(),
     bumpScale: 0.6,
     side: THREE.DoubleSide,
@@ -110,25 +110,27 @@ export function satin() {
   return m;
 }
 
-// Ansiktet tegnes på en hvit flate, så fargen på ballen kan styres utenfra.
-export function smileTexture() {
+// Macadamiaskall: brunt med fine prikker og et lyst merke der nøtta satt fast.
+export function shellTexture() {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 512;
   const x = c.getContext('2d');
-  x.fillStyle = '#fff';
+  x.fillStyle = '#a06a3c';
   x.fillRect(0, 0, 1024, 512);
-  x.fillStyle = x.strokeStyle = '#1c2440';
-  for (const s of [-1, 1]) {
+  const r = rng(8);
+  for (let i = 0; i < 2600; i++) {
+    x.fillStyle = r() > 0.45 ? `rgba(92,50,22,${0.1 + r() * 0.3})` : `rgba(206,156,104,${0.1 + r() * 0.35})`;
     x.beginPath();
-    x.ellipse(256 + s * 48, 212, 17, 30, 0, 0, Math.PI * 2);
+    x.ellipse(r() * 1024, r() * 512, 1 + r() * 7, 0.8 + r() * 2.4, r() * 3, 0, 7);
     x.fill();
   }
-  x.lineWidth = 17;
-  x.lineCap = 'round';
-  x.beginPath();
-  x.ellipse(256, 252, 88, 72, 0, 0.14 * Math.PI, 0.86 * Math.PI);
-  x.stroke();
+  const g = x.createRadialGradient(256, 256, 8, 256, 256, 74);
+  g.addColorStop(0, '#f0dcb8');
+  g.addColorStop(0.42, '#dcb988');
+  g.addColorStop(1, 'rgba(160,106,60,0)');
+  x.fillStyle = g;
+  x.fillRect(170, 170, 172, 172);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -138,21 +140,27 @@ export function smileTexture() {
 export const lacquer = (color, map = null) =>
   new THREE.MeshPhysicalMaterial({ color, map, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 });
 
-// Myke, utstansede figurer: r(vinkel) gir omrisset
-export function cookie(radius, hole = 0) {
-  const pts = [];
-  for (let i = 0; i < 60; i++) {
-    const a = (i / 60) * Math.PI * 2;
-    const r = radius(a);
-    pts.push(new THREE.Vector2(Math.sin(a) * r, Math.cos(a) * r));
-  }
-  const shape = new THREE.Shape(pts);
-  if (hole) shape.holes.push(new THREE.Path().absarc(0, 0, hole, 0, Math.PI * 2, true));
-  const g = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.16, curveSegments: 10, bevelEnabled: true, bevelThickness: 0.16, bevelSize: 0.14, bevelOffset: -0.12, bevelSegments: 4,
-  });
-  g.translate(0, 0, -0.08);
+const tint = (g, color) => {
+  const c = new THREE.Color(color);
+  const n = g.attributes.position.count;
+  g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => c.toArray()[i % 3]), 3));
   return g;
+};
+
+// Halv nøtt: skall med tykk kant og den lyse kjernen inni, åpningen mot +z
+export function halfNut() {
+  const lathe = (pts, color) => tint(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 32).rotateX(Math.PI / 2), color);
+  const arc = (r, from, to) =>
+    Array.from({ length: 13 }, (_, i) => {
+      const a = from + ((to - from) * i) / 12;
+      return [Math.max(0, Math.cos(a) * r), Math.sin(a) * r];
+    });
+  return mergeGeometries([
+    lathe(arc(0.88, -Math.PI / 2, 0), '#94603a'),
+    lathe([[0.88, 0], [0.86, 0.03], [0.74, 0.03], [0.72, 0]], '#c99a66'),
+    lathe(arc(0.72, 0, -Math.PI / 2), '#6b3f20'),
+    tint(new THREE.SphereGeometry(0.62, 24, 16).translate(0, 0, -0.04), '#f3e2bf'),
+  ]);
 }
 
 function shapesOf(ch) {
@@ -174,10 +182,10 @@ function glyph(ch) {
       depth: 0.16,
       curveSegments: 5,
       bevelEnabled: true,
-      bevelThickness: 0.045,
-      bevelSize: 0.022,
-      bevelOffset: -0.008,
-      bevelSegments: 4,
+      bevelThickness: 0.018,
+      bevelSize: 0.012,
+      bevelOffset: -0.006,
+      bevelSegments: 3,
     });
     g.translate(-FONT[ch].w / 2, 0, -0.08);
     geoCache[ch] = g;
@@ -190,7 +198,7 @@ export function letters(text) {
   const group = new THREE.Group();
   const list = [...text].map((ch, i) => {
     if (ch === ' ') return { ch, i };
-    const mat = new THREE.MeshPhysicalMaterial({ color: COLOR.cream, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.3 });
+    const mat = new THREE.MeshPhysicalMaterial({ color: COLOR.white, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.3 });
     const mesh = new THREE.Mesh(glyph(ch), mat);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
@@ -215,35 +223,77 @@ export function place(lines) {
   return out;
 }
 
-export const BOX = { w: 1.9, h: 1.3, lid: 0.42, over: 0.06, wall: 0.05 };
+export const JAR = { scale: 1.2, r: 0.95, h: 1.72, neck: 0.8, lidR: 0.88, lidH: 0.34 };
 
-export function giftBox() {
-  const { w, h, lid, over, wall } = BOX;
-  const paper = new THREE.MeshPhysicalMaterial({ color: COLOR.cream, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.5 });
-  const inner = new THREE.MeshStandardMaterial({ color: '#ffc21f', roughness: 0.8 });
-  const panel = (sx, sy, sz, x, y, z, parent, mat = paper) => {
-    const m = new THREE.Mesh(new RoundedBoxGeometry(sx, sy, sz, 3, 0.022), mat);
-    m.position.set(x, y, z);
-    m.castShadow = m.receiveShadow = true;
-    parent.add(m);
-    return m;
+// Etiketten er den samme som på det ekte glasset
+function label() {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 922;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  const x = c.getContext('2d');
+  const draw = () => {
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, 1024, 922);
+    x.fillStyle = '#111';
+    x.font = '700 92px "Space Grotesk", sans-serif';
+    ['Garantert det beste', 'macadamiasmøret', 'du har smakt og', 'noensinne kommer', 'til å smake*'].forEach((l, i) => x.fillText(l, 62, 140 + i * 104));
+    x.fillRect(62, 640, 90, 9);
+    x.font = '400 40px Inter, sans-serif';
+    ['*forutsatt at det er det eneste', 'macadamiasmøret du har smakt og', 'noensinne kommer til å smake'].forEach((l, i) => x.fillText(l, 62, 724 + i * 54));
+    t.needsUpdate = true;
   };
+  draw();
+  Promise.all([document.fonts.load('700 92px "Space Grotesk"'), document.fonts.load('400 40px Inter')]).then(draw, () => {});
+  return t;
+}
+
+export function jar() {
+  const { r, h, neck, lidR, lidH } = JAR;
+  const lathe = (pts, mat) => new THREE.Mesh(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 72), mat);
+  const round = (cx, cy, rad, from, to, n = 8) =>
+    Array.from({ length: n + 1 }, (_, i) => {
+      const a = from + ((to - from) * i) / n;
+      return [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad];
+    });
+  const H = Math.PI / 2;
   const body = new THREE.Group();
-  panel(w, wall, w, 0, wall / 2, 0, body);
-  for (const s of [-1, 1]) {
-    panel(w, h, wall, 0, h / 2, s * (w / 2 - wall / 2), body);
-    panel(wall, h, w, s * (w / 2 - wall / 2), h / 2, 0, body);
-    panel(w - 0.12, h - 0.06, 0.02, 0, h / 2, s * (w / 2 - wall - 0.008), body, inner);
-    panel(0.02, h - 0.06, w - 0.12, s * (w / 2 - wall - 0.008), h / 2, 0, body, inner);
-  }
-  // Lokket har origo midt i toppflaten sin underkant
-  const top = new THREE.Group();
-  const L = w + over * 2;
-  panel(L, wall, L, 0, -wall / 2, 0, top);
-  for (const s of [-1, 1]) {
-    panel(L, lid, wall, 0, -lid / 2, s * (L / 2 - wall / 2), top);
-    panel(wall, lid, L, s * (L / 2 - wall / 2), -lid / 2, 0, top);
-  }
-  top.position.y = h + 0.07;
-  return { body, top, topY: h + 0.07 };
+  const cream = new THREE.MeshPhysicalMaterial({ color: '#d6bb92', roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.35 });
+  const q = r - 0.05;
+  // Smøret, med en virvel på toppen
+  const swirl = [[0.72, h - 0.13], [0.66, h - 0.07], [0.55, h - 0.1], [0.46, h - 0.15], [0.36, h - 0.08], [0.26, h - 0.1], [0.17, h - 0.12], [0.08, h - 0.02], [0, h + 0.03]];
+  const top = new THREE.SplineCurve(swirl.map((p) => new THREE.Vector2(...p))).getPoints(40).map((p) => [Math.max(0, p.x), p.y]);
+  const butter = lathe([[0, 0.07], ...round(q - 0.14, 0.21, 0.14, -H, 0), ...round(q - 0.2, h - 0.36, 0.2, 0, H * 0.9), [0.73, h - 0.14], ...top], cream);
+  butter.castShadow = butter.receiveShadow = true;
+  const glass = new THREE.MeshPhysicalMaterial({
+    // Bare gjenskinnet legges til, så glasset selv er helt klart
+    color: '#000000', roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 0.9, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const shell = lathe([[0, 0.01], ...round(r - 0.16, 0.17, 0.16, -H, 0), ...round(r - 0.22, h - 0.3, 0.22, 0, H * 0.85), [neck, h - 0.05], [neck, h + 0.1], [neck - 0.05, h + 0.11]], glass);
+  shell.renderOrder = 2;
+  const w = 1.62;
+  const tag = new THREE.Mesh(
+    new THREE.CylinderGeometry(r + 0.006, r + 0.006, w * r * 0.9 * 0.68, 48, 1, true, -w / 2 * 0.76, w * 0.76),
+    new THREE.MeshStandardMaterial({ map: label(), roughness: 0.75 }),
+  );
+  tag.position.y = 0.66;
+  tag.receiveShadow = true;
+  tag.renderOrder = 3;
+  const tone = new THREE.Mesh(shell.geometry, new THREE.MeshStandardMaterial({ color: '#a9b8b0', roughness: 0.4, transparent: true, opacity: 0.16, depthWrite: false }));
+  tone.renderOrder = 1;
+  body.add(butter, tone, shell, tag);
+
+  // Skrulokk med riller, origo midt på undersiden
+  const lid = new THREE.Group();
+  const metal = new THREE.MeshPhysicalMaterial({ color: '#1b1b1b', roughness: 0.38, metalness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.25, side: THREE.DoubleSide });
+  const cap = lathe([[lidR - 0.06, 0], [lidR, 0.015], ...round(lidR - 0.05, lidH - 0.05, 0.05, 0, H), [lidR - 0.16, lidH], [lidR - 0.18, lidH - 0.02], [0, lidH - 0.02]], metal);
+  cap.castShadow = cap.receiveShadow = true;
+  const ribs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.012, 0.012, lidH - 0.12, 6), metal, 90);
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < 90; i++) ribs.setMatrixAt(i, m.makeTranslation(Math.sin((i / 45) * Math.PI) * lidR, lidH / 2, Math.cos((i / 45) * Math.PI) * lidR));
+  lid.add(cap, ribs);
+  lid.position.y = h - 0.02;
+  return { body, lid, glass, lidY: h - 0.02 };
 }

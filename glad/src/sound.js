@@ -41,12 +41,12 @@ export class MusicBox {
     const c = this.ctx;
     if (!c || c.state !== 'running') return;
     const t = c.currentTime + delay;
-    [[1, 1, 1], [2, 0.35, 0.6], [5.4, 0.12, 0.18]].forEach(([mult, v, l]) => {
+    [[1, 1, 1.3], [2, 0.22, 0.6], [3, 0.06, 0.25]].forEach(([mult, v, l]) => {
       const o = c.createOscillator();
       const g = c.createGain();
-      o.frequency.value = hz(n) * mult;
+      o.frequency.value = hz(n - 12) * mult;
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(vol * v, t + 0.004);
+      g.gain.linearRampToValueAtTime(vol * v, t + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, t + len * l);
       o.connect(g).connect(this.bus);
       o.start(t);
