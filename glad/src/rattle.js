@@ -17,7 +17,7 @@ export class Rattle {
       const m = new THREE.InstancedMesh(s.geometry, s.material, Math.ceil(N / sources.length));
       m.instanceColor = s.instanceColor;
       m.frustumCulled = false;
-      m.castShadow = m.receiveShadow = true;
+      m.receiveShadow = true;
       this.group.add(m);
       return m;
     });

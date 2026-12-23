@@ -27,23 +27,25 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.VSMShadowMap;
+renderer.shadowMap.autoUpdate = false;
 
 const scene = new THREE.Scene();
 scene.environment = studio(renderer);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 120);
 
 const wall = backdrop();
+wall.renderOrder = 1; // tegnes etter det som står foran, så skjulte piksler ikke regnes ut
 scene.add(wall);
 
 const sun = new THREE.DirectionalLight('#fff8f0', 2.4);
 sun.position.set(-6.5, 12, 13);
 sun.target.position.set(0, 5.5, 0);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -9, near: 2, far: 40 });
 sun.shadow.normalBias = 0.03;
 sun.shadow.bias = -0.0004;
-sun.shadow.radius = 5;
+sun.shadow.radius = 2.5;
 scene.add(sun, sun.target);
 
 const spot = new THREE.SpotLight('#fff0dc', 0, 40, 0.62, 1, 1.2);
@@ -534,7 +536,10 @@ function update(dt) {
     end[i] = a;
     start[i + 1] = lerp(a, b, smooth(0, 0.8, now - at));
   });
-  pieces.forEach((p, i) => p.update(start[i], end[i], sway));
+  // Skriften svaier så rolig at annenhver bilderute holder mens glasset ristes. Skyggene tas i de andre.
+  state.odd = !state.odd;
+  renderer.shadowMap.needsUpdate ||= !state.shake || !state.odd;
+  if (!state.shake || state.odd) pieces.forEach((p, i) => p.update(start[i], end[i], sway));
 
   while (now >= 0 && state.cue < L.cues.length && head > L.cues[state.cue]) music.note(TUNE[state.cue++]);
 
@@ -771,12 +776,14 @@ $('sound').addEventListener('click', () => {
 // Full skjermoppløsning, opp til 3x. Går bare ned hvis det faktisk gir jevnere bevegelse.
 let quality = Math.min(devicePixelRatio || 1, 3);
 const floor = Math.min(quality, 1.75);
+// Mens telefonen ristes ser ingen forskjell på 2x og 3x, men det er under halvparten så mange piksler å tegne
+const rough = { on: false, q: Math.min(quality, 2), time: 0 };
 function resize() {
   const w = innerWidth;
   const h = innerHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(quality);
+  renderer.setPixelRatio(rough.on ? Math.min(rough.q, quality) : quality);
   renderer.setSize(w, h, false);
   const wide = camera.aspect >= 1.05;
   if (!L || L.wide !== wide) {
@@ -795,6 +802,23 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+function ease(dt) {
+  const on = state.shake > 0;
+  if (on !== rough.on) {
+    rough.on = on;
+    rough.time = 0;
+    renderer.setPixelRatio(on ? Math.min(rough.q, quality) : quality);
+    pace.avg = 16;
+    pace.next = last + 1500;
+    pace.before = null;
+  }
+  rough.time += dt;
+  if (on && rough.time > 0.6 && pace.avg > 20 && rough.q > 1.5) {
+    rough.q = 1.5;
+    renderer.setPixelRatio(Math.min(rough.q, quality));
+  }
+}
+
 let last = 0;
 const pace = { avg: 16, next: 2500, before: null, locked: false };
 function setQuality(q) {
@@ -804,13 +828,13 @@ function setQuality(q) {
 function adapt(ms) {
   const d = ms - last;
   if (d < 200) pace.avg = lerp(pace.avg, d, 0.05);
-  if (pace.locked || ms < pace.next) return;
+  if (pace.locked || rough.on || ms < pace.next) return;
   const { before, avg } = pace;
   if (before && avg > before.avg * 0.88) {
     // Hjalp ikke, for eksempel fordi strømsparing låser til 30 bilder i sekundet: tilbake til skarpt bilde
     setQuality(before.q);
     pace.locked = true;
-  } else if (avg > 25 && quality > floor) {
+  } else if (avg > 20 && quality > floor) {
     pace.before = { q: quality, avg };
     setQuality(Math.max(floor, quality - 0.5));
     pace.next = ms + 1800;
@@ -821,6 +845,7 @@ function frame(ms) {
   adapt(ms);
   last = ms;
   update(dt);
+  ease(dt);
   renderer.render(scene, camera);
 }
 
@@ -829,7 +854,7 @@ setCamera(-1);
 document.body.classList.add('ready');
 if (DEV) {
   window.glad = {
-    state, open, gyro, update, renderer, camera, treats, rattle, gift, writer, layout: () => L,
+    state, open, gyro, update, renderer, camera, treats, rattle, gift, ease, writer, layout: () => L,
     run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
     draw: () => renderer.render(scene, camera),
   };
