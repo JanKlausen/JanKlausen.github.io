@@ -1,6 +1,8 @@
 // Musikken er et ferdig opptak som følger tidslinjen i main.js: temaet starter når båndet skriver,
 // trommene når hilsenen er ferdig, og melodien løfter seg når lokket går av. Etterpå går den i løkke.
 const LOOP = [37.62, 92.34];
+// Mens glasset venter på å bli åpnet
+const WAIT = [6.84, 20.52];
 const LEVEL = 1;
 // [start, varighet] i effekter.mp3
 const CLIPS = {
@@ -34,6 +36,10 @@ export class Sound {
 
   // Lastes i bakgrunnen. Uten lyd virker siden som før.
   load() {
+    get('lyd/ventemusikk.mp3').then((b) => {
+      this.idle = b;
+      if (this.wanted) this.wait();
+    }).catch(() => {});
     get('lyd/effekter.mp3').then((b) => {
       const d = b.getChannelData(0);
       const i = d.findIndex((v) => Math.abs(v) > 0.2);
@@ -64,9 +70,51 @@ export class Sound {
     this.band = c.createGain();
     this.band.gain.value = LEVEL;
     this.band.connect(this.out);
+    // Eldre iPhoner låser først opp når noe spilles av i selve trykket
+    const s = c.createBufferSource();
+    s.buffer = c.createBuffer(1, 1, 22050);
+    s.connect(c.destination);
+    s.start();
+    c.resume();
   }
 
-  // Musikken fra begynnelsen
+  source(buffer, [from, to], at, fade) {
+    const c = this.ctx;
+    const s = c.createBufferSource();
+    const g = c.createGain();
+    s.buffer = buffer;
+    s.loop = true;
+    s.loopStart = from;
+    s.loopEnd = to;
+    g.gain.setValueAtTime(fade ? 0 : 1, c.currentTime);
+    if (fade) g.gain.linearRampToValueAtTime(1, c.currentTime + fade);
+    s.connect(g).connect(this.band);
+    s.start(0, at);
+    return { s, g };
+  }
+
+  fade(playing) {
+    if (!playing) return;
+    const t = this.ctx.currentTime;
+    playing.g.gain.cancelScheduledValues(t);
+    playing.g.gain.setTargetAtTime(0, t, 0.18);
+    playing.s.stop(t + 1.2);
+  }
+
+  // Ventemusikk til sløyfen trekkes opp
+  wait() {
+    this.wanted = true;
+    if (!this.ctx || !this.idle || this.waiting) return;
+    this.waiting = this.source(this.idle, WAIT, 0, 0);
+  }
+
+  hush() {
+    this.wanted = false;
+    this.fade(this.waiting);
+    this.waiting = null;
+  }
+
+  // Musikken fra begynnelsen. Er den ikke lastet ennå, fortsetter ventemusikken så lenge.
   play() {
     if (!this.ctx) return;
     this.stop();
@@ -75,30 +123,16 @@ export class Sound {
   }
 
   begin() {
-    const c = this.ctx;
-    let at = c.currentTime - this.since;
+    let at = this.ctx.currentTime - this.since;
     const late = at > 0.05;
     if (at > LOOP[1]) at = LOOP[0] + ((at - LOOP[0]) % (LOOP[1] - LOOP[0]));
-    const s = c.createBufferSource();
-    const g = c.createGain();
-    s.buffer = this.song;
-    s.loop = true;
-    [s.loopStart, s.loopEnd] = LOOP;
-    g.gain.setValueAtTime(late ? 0 : 1, c.currentTime);
-    if (late) g.gain.linearRampToValueAtTime(1, c.currentTime + 0.8);
-    s.connect(g).connect(this.band);
-    s.start(0, at);
-    this.now = { s, g };
+    this.hush();
+    this.now = this.source(this.song, LOOP, at, late ? 0.8 : 0);
   }
 
   stop() {
     this.since = undefined;
-    if (!this.now) return;
-    const { s, g } = this.now;
-    const t = this.ctx.currentTime;
-    g.gain.cancelScheduledValues(t);
-    g.gain.setTargetAtTime(0, t, 0.18);
-    s.stop(t + 1.2);
+    this.fade(this.now);
     this.now = null;
   }
 
