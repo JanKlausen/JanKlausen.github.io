@@ -6,3 +6,4 @@ Hilsenen bak QR-koden på et glass hjemmelaget macadamiasmør. Dra i sløyfen, s
 - Kildekoden ligger i `src/`. Endre den, og kjør `npm install && npm run build` for å lage ny `app.js`.
 - Tidslinjen står øverst i `src/main.js`, og håndskriften i `src/letters.js`.
 - Brukstipsene står som vanlig tekst i `index.html`.
+- Rister man telefonen til slutt, blir smøret til hele nøtter som skrangler i glasset (`src/rattle.js`).

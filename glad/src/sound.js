@@ -54,6 +54,37 @@ export class MusicBox {
     });
   }
 
+  // En nøtt mot glasset: et kort dunk og litt klang. power er 0 til 1.
+  clack(power) {
+    const c = this.ctx;
+    if (!c || c.state !== 'running' || c.currentTime < (this.quiet || 0)) return;
+    const t = c.currentTime;
+    this.quiet = t + 0.022 + Math.random() * 0.03;
+    if (!this.click) {
+      this.click = c.createBuffer(1, c.sampleRate * 0.03, c.sampleRate);
+      const d = this.click.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 4;
+    }
+    const knock = c.createBufferSource();
+    knock.buffer = this.click;
+    const band = c.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1100 + Math.random() * 1500;
+    band.Q.value = 2.5;
+    const g = c.createGain();
+    g.gain.value = 0.25 + power * 1.1;
+    knock.connect(band).connect(g).connect(this.out);
+    knock.start(t);
+    const ring = c.createOscillator();
+    const r = c.createGain();
+    ring.frequency.value = 2900 + Math.random() * 1700;
+    r.gain.setValueAtTime(0.012 + 0.05 * power, t);
+    r.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    ring.connect(r).connect(this.out);
+    ring.start(t);
+    ring.stop(t + 0.08);
+  }
+
   chord(notes, step = 0.09, opt = {}) {
     notes.forEach((n, i) => this.note(n, { delay: i * step, ...opt }));
   }
