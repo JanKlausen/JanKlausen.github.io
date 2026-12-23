@@ -8,4 +8,4 @@ Hilsenen bak QR-koden på et glass hjemmelaget macadamiasmør. Dra i sløyfen, s
 - Musikken følger tidslinjen. Den og lydeffektene ligger i `lyd/`, med kreditering i `lyd/LISENS.txt` og kilde i `lyd/kilde/`.
 - Brukstipsene står som vanlig tekst i `index.html`.
 - Rister man telefonen til slutt, blir smøret til hele nøtter som skrangler i glasset (`src/rattle.js`).
-- Rister man i over fem sekunder, sprekker glasset og går i knas, og alle nøttene knuses (`src/smash.js`). Tidene står ved `CRACKS` og `SMASH` i `src/main.js`.
+- Rister man lenge, knuses nøttene i glasset, og til slutt ryker glasset også (`src/smash.js`). Tidene står ved `CRUSH`, `TELL`, `CRACKS` og `SMASH` i `src/main.js`.

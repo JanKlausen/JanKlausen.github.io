@@ -124,6 +124,7 @@ export function launch(b, dir, to, time, reach, g = 11) {
 }
 
 export function fall(b, dt, half, jar, low) {
+  if (b.held) return; // inni glasset, flyttes derfra
   const { p, q, v, w, fly } = b;
   if (fly) {
     const t = (fly.t = Math.min(fly.time, fly.t + dt));
@@ -293,7 +294,7 @@ export class Splinters {
     for (const nut of this.nuts) {
       if (!nut) continue;
       for (const b of nut.bits) {
-        if (b.fly || b.p.y > 0.1) continue;
+        if (b.held || b.fly || b.p.y > 0.1) continue;
         const k = power * (0.3 + Math.random() * 0.7);
         b.v.set((Math.random() - 0.5) * 1.4 * k, 2.4 * k, (Math.random() - 0.5) * k);
         b.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(12 * k);

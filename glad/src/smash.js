@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { KINDS } from './treats.js';
 import { fall, fling, launch } from './shell.js';
 import { JAR } from './world.js';
 import { clamp, lerp, rng, smooth } from './util.js';
@@ -231,21 +230,21 @@ export class Smash {
     launch(cap, dir.set(0, 1, 0), this.to.set(0.35, cap.low, 0.3), 1.7, 0.5);
     cap.land = () => this.sound.effect('lokk', { vol: 0.8 });
 
-    // Nøttene i glasset knuses og spres
-    const spin = new THREE.Quaternion();
-    rattle.items.forEach((h, i) => {
-      const p = gift.localToWorld(h.p.clone());
-      const q = spin.copy(gift.quaternion).multiply(h.q).clone();
-      const bits = treats.mash(treats.max + i, KINDS[i % KINDS.length], { p, q, v: h.v }, rattle.size(i) * JAR.scale, 1);
+    // Bitene av nøttene i glasset spres
+    while (rattle.left) rattle.crush();
+    rattle.follow();
+    for (const { bits } of rattle.items) {
       const to = this.spot().clone();
       for (const b of bits) {
+        b.held = false;
+        b.rest = 0;
         dir.copy(b.p).sub(mid).normalize().multiplyScalar(0.6).add(this.view.clone().multiplyScalar(r() * 0.8));
         this.to.copy(to);
         this.to.x = clamp(to.x + (r() - 0.5) * 1.3, 0.2 - treats.half, treats.half - 0.2);
         this.to.z = clamp(to.z + (r() - 0.5) * 1.1, -0.5, 3.9);
         launch(b, dir, this.to, 0.8 + r() * 0.8, 0.5 + r() * 1.3);
       }
-    });
+    }
   }
 
   // Alt går sakte et øyeblikk mens glasset åpner seg
