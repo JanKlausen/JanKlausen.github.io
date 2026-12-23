@@ -60,6 +60,26 @@ def snap(): # mindre skall som sprekker mot bordet
         x[i:]+=a*(n+.6*modes(u,np.array([1250,2100,3300])*k,[.009,.006,.004],[1,.7,.4]))
     return x+.8*modes(t,[300*r.uniform(.85,1.2),520],[.018,.012],[1,.6])
 for i in range(6):add('knekk',fin(snap(),.3,room,.8,.36))
+# Glasset: sprekk, knus og skår som lander
+def ping(t,lo,hi,d):
+    f=np.exp(r.uniform(np.log(lo),np.log(hi)));return modes(t,[f,f*r.uniform(1.4,1.7),f*r.uniform(2.1,2.7)],[d,d*.7,d*.4],[1,.6,.35])
+def split(k):
+    t=T(.5);x=np.zeros(len(t))
+    for j in range(5+3*k):
+        i=int((0 if j==0 else r.uniform(0,.12+.05*k))*SR);u=t[:len(t)-i];a=1 if j==0 else r.uniform(.15,.55)
+        n=flt(r.standard_normal(len(u))*np.exp(-u/.0018),'bandpass',[2500,14000]);n/=abs(n).max()
+        x[i:]+=a*(n+.35*ping(u,2600,6500,.03))
+    return x
+def smash():
+    t=T(2.0);x=1.3*modes(t,[92,151,240],[.07,.05,.04],[1,.7,.5])
+    n=flt(r.standard_normal(len(t)),'bandpass',[1800,15000]);x+=1.1*n/abs(n).max()*(np.exp(-t/.05)+.35*np.exp(-t/.28))*np.clip(t/.001,0,1)
+    for j in range(150):
+        s0=min(1.6,r.exponential(.22));i=int(s0*SR);u=t[:len(t)-i];x[i:]+=r.uniform(.05,.3)*np.exp(-s0*1.1)*ping(u,2200,9500,r.uniform(.02,.11))*np.clip(u/.0004,0,1)
+    return np.tanh(x*.9)
+for i in range(3):add('sprikk',fin(split(i),.3,room,.8,.55))
+add('knus',fin(smash(),.3,hall,.9,2.6))
+for i in range(6):
+    t=T(.4);add('klirr',fin(sum((.6**j)*np.r_[np.zeros(int(j*.035*SR)),ping(T(.4-j*.035),3200,8500,.05)[:len(t)-int(j*.035*SR)],np.zeros(len(t))][:len(t)] for j in range(3)),.3,room,.7,.42))
 x=np.concatenate(out).astype('f4');x.tofile('fx.f32')
 subprocess.run('ffmpeg -v error -y -f f32le -ar 44100 -ac 1 -i fx.f32 -c:a libmp3lame -b:a 112k effekter.mp3',shell=True)
 json.dump(clips,open('clips.json','w'));print(clips,len(x)/SR)

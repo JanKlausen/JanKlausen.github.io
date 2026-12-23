@@ -3,7 +3,7 @@ import { JAR } from './world.js';
 import { KINDS } from './treats.js';
 import { clamp, lerp, rng } from './util.js';
 
-const N = 40;
+export const N = 40;
 const FLOOR = 0.07;
 const TOP = JAR.h - 0.03;
 
@@ -117,11 +117,15 @@ export class Rattle {
     this.draw();
   }
 
+  // Skallnøttene har radius 0.88 i modellen, de andre er litt mindre
+  size(i) {
+    return this.items[i].r / (KINDS[i % KINDS.length].size ?? 0.88);
+  }
+
   draw() {
     const k = this.meshes.length;
     this.items.forEach((h, i) => {
-      // Skallnøttene har radius 0.88 i modellen, de andre er litt mindre
-      const s = h.r / (KINDS[i % k].size ?? 0.88);
+      const s = this.size(i);
       this.meshes[i % k].setMatrixAt(Math.floor(i / k), this.m.compose(h.p, h.q, this.S.set(s, s, s)));
     });
     for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
