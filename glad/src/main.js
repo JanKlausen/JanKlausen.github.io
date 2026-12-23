@@ -192,7 +192,7 @@ const treats = new Treats(92, BOXPOS, N);
 scene.add(treats.group);
 treats.hit = (power, x) => music.knock(power, clamp(x / 5, -0.7, 0.7));
 treats.crackle = (power, x) => music.crack(power, clamp(x / 5, -0.7, 0.7));
-const rattle = new Rattle(treats.meshes, (power) => music.clack(power));
+const rattle = new Rattle(treats, gift, (power) => music.clack(power));
 rattle.group.visible = false;
 body.add(rattle.group);
 
@@ -416,7 +416,7 @@ function setJar(now) {
   // Følg kameraet nesten helt, så glasset blir midt i bildet også når telefonen vippes
   eye.copy(cam.p).lerp(camera.position, 0.85);
   heroPos.copy(cam.q).sub(eye).normalize().multiplyScalar(w).add(eye);
-  heroPos.y -= 1.25;
+  heroPos.y -= 1.25 - 0.45 * r; // høyere når det ristes, så teksten ikke dekker nøttene
   gift.position.copy(BOXPOS).lerp(heroPos, p);
   gift.position.y += Math.sin(p * Math.PI) * 0.35;
   const back = Math.PI * 3;
@@ -432,9 +432,11 @@ function setJar(now) {
 }
 
 // Ristes telefonen, skrus lokket på, smøret blir til hele nøtter igjen, og de skrangler til det er stille
-// Sekunder med risting før hver sprekk, og før glasset ryker
-const CRACKS = [2, 3.2, 4.3];
-const SMASH = 5.4;
+// Sekunder med risting: når nøttene knuses, når teksten kommer, hver sprekk i glasset, og når det ryker
+const CRUSH = [1.8, 5.2];
+const TELL = 5.6;
+const CRACKS = [7.4, 9, 10.3];
+const SMASH = 11.5;
 const lag = V(0, 0, 0);
 const force = V(0, 0, 0);
 const turned = new THREE.Quaternion();
@@ -460,6 +462,7 @@ function shake(dt) {
   butter.scale.y = Math.max(0.01, level);
   butter.position.y = 0.07 * (1 - level);
   if (!s) {
+    if (state.rage && !smash.done) rattle.whole();
     state.rage = 0;
     smash.crack(0);
     return;
@@ -479,9 +482,11 @@ function shake(dt) {
   force.set(down.x, down.y > 0.4 ? down.y : -Math.hypot(down.y, down.z), 0).multiplyScalar(11);
   if (on) force.add(tmp.set(jerk.x, jerk.y, jerk.z).multiplyScalar(5).clampLength(0, 130));
   rattle.update(dt, force.applyQuaternion(turned.copy(gift.quaternion).invert()));
-  // Rister man lenge, slår glasset sprekker i tre rykk, og så går det i knas
+  // Rister man lenge, knuses nøttene en etter en. Så slår glasset sprekker i tre rykk, og til slutt går det i knas.
   const before = CRACKS.filter((c) => state.rage > c).length;
   if (!state.still) state.rage += dt;
+  const crushed = clamp((state.rage - CRUSH[0]) / (CRUSH[1] - CRUSH[0])) * N;
+  while (N - rattle.left < Math.floor(crushed)) music.crack(0.55, rattle.crush().p.x * 0.6);
   const count = CRACKS.filter((c) => state.rage > c).length;
   state.split = count ? lerp(state.split || 0, count / CRACKS.length, 1 - Math.exp(-dt * 14)) : 0;
   smash.crack(state.split);
@@ -490,7 +495,7 @@ function shake(dt) {
     smash.burst(camera);
     rattle.group.visible = false;
     music.duck(false);
-    music.effect('knus', { vol: 1 });
+    music.effect('knus', { vol: 0.85 });
     navigator.vibrate?.(180);
   }
 }
@@ -642,10 +647,11 @@ function update(dt) {
   });
   shake(dt);
   if (now >= 0) setJar(now);
+  if (!smash.done) rattle.follow();
   // Tipset om risting vises bare hvis telefonen faktisk melder fra om bevegelse
   const tell = now > T.end + 1.5 && now < T.end + 11 && gyro.canShake && !state.shaken && !tips.open && (!calm || state.wantsTilt);
-  // Svaret kommer når nøttene faller til ro
-  const calmDown = !smash.done && state.shaken && state.still > 0.25 && state.still < 7.5 && !tips.open;
+  // Svaret kommer når nøttene faller til ro, eller når de er knust og det fortsatt ristes
+  const calmDown = !smash.done && state.shaken && (state.rage > TELL || state.still > 0.25) && state.still < 7.5 && !tips.open;
   const gone = smash.done && smash.age > 2.2 && smash.age < 11 && !tips.open;
   const say = gone ? 'Der røk glasset. Trykk på pilen for å få et nytt.' : calmDown ? 'Jeg ristet nøttene før jeg lagde smør av dem, ta det med ro.' : tell ? 'Prøv å riste telefonen.' : '';
   if (state.said !== say) {
@@ -739,6 +745,7 @@ function replay() {
   treats.reset();
   shell.reset();
   smash.reset();
+  rattle.whole();
   music.stop();
   music.wait();
   gift.position.copy(BOXPOS);
