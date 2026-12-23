@@ -332,7 +332,7 @@ export function jar() {
     tag.renderOrder = 3;
     return tag;
   });
-  const tone = new THREE.Mesh(shell.geometry, new THREE.MeshStandardMaterial({ color: '#a9b8b0', roughness: 0.4, transparent: true, opacity: 0.16, depthWrite: false }));
+  const tone = new THREE.Mesh(shell.geometry, new THREE.MeshLambertMaterial({ color: '#dfeae4', transparent: true, opacity: 0.16, depthWrite: false }));
   tone.renderOrder = 1;
   body.add(butter, tone, shell, ...tags);
 
