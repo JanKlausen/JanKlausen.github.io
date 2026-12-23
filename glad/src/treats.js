@@ -87,6 +87,7 @@ export class Treats {
       const lim = h.r * h.sit;
       if (h.p.y < lim) {
         h.p.y = lim;
+        if (h.v.y < -1.5) this.hit?.(Math.min(1, -h.v.y / 12), h.p.x);
         h.v.y = h.v.y < -0.9 ? -h.v.y * 0.32 : 0;
         h.v.x *= 0.7;
         h.v.z *= 0.7;

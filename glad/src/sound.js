@@ -1,9 +1,49 @@
-// En liten spilledåse, laget med WebAudio slik at ingen lydfil må lastes.
-const hz = (n) => 440 * 2 ** ((n - 69) / 12);
+// Musikken er et ferdig opptak som følger tidslinjen i main.js: temaet starter når båndet skriver,
+// trommene når hilsenen er ferdig, og melodien løfter seg når lokket går av. Etterpå går den i løkke.
+const LOOP = [37.62, 92.34];
+const LEVEL = 1;
+// [start, varighet] i effekter.mp3
+const CLIPS = {
+  glass: [[0.2, 0.38], [0.64, 0.38], [1.08, 0.38], [1.52, 0.38], [1.96, 0.38], [2.4, 0.38], [2.84, 0.38], [3.28, 0.38], [3.72, 0.38], [4.16, 0.38]],
+  bord: [[4.6, 0.3], [4.96, 0.3], [5.32, 0.3], [5.68, 0.3], [6.04, 0.3], [6.4, 0.3]],
+  lokk: [[6.76, 0.45]],
+  plopp: [[7.27, 0.5]],
+  silke: [[7.83, 1.0]],
+  vibra: [[8.89, 2.2], [11.15, 2.2], [13.41, 2.2], [15.67, 2.2], [17.93, 2.2], [20.19, 2.2]],
+};
+const TICK = 0.1; // et lite klikk i starten av filen viser om nettleseren forskyver lyden
 
-export class MusicBox {
+const get = async (url) => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(url);
+  const data = await res.arrayBuffer();
+  const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  return new Promise((ok, no) => new AC(1, 1, 44100).decodeAudioData(data, ok, no));
+};
+
+export class Sound {
   constructor() {
     this.on = true;
+    this.next = {};
+    this.last = {};
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.ctx?.suspend();
+      else this.ctx?.resume();
+    });
+  }
+
+  // Lastes i bakgrunnen. Uten lyd virker siden som før.
+  load() {
+    get('lyd/effekter.mp3').then((b) => {
+      const d = b.getChannelData(0);
+      const i = d.findIndex((v) => Math.abs(v) > 0.2);
+      this.shift = i < 0 ? 0 : i / b.sampleRate - TICK;
+      this.fx = b;
+    }).catch(() => {});
+    get('lyd/musikk.mp3').then((b) => {
+      this.song = b;
+      if (this.since !== undefined) this.begin();
+    }).catch(() => {});
   }
 
   // Må kalles fra et trykk, ellers blokkerer nettleseren lyden.
@@ -13,79 +53,109 @@ export class MusicBox {
     if (!AC) return;
     const c = (this.ctx = new AC());
     this.out = c.createGain();
-    this.out.gain.value = this.on ? 0.5 : 0;
-    this.out.connect(c.destination);
-    // Romklang fra kort, avtagende støy
-    const len = c.sampleRate * 2.2;
-    const buf = c.createBuffer(2, len, c.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = buf.getChannelData(ch);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
-    }
-    const rev = c.createConvolver();
-    rev.buffer = buf;
-    const wet = c.createGain();
-    wet.gain.value = 0.35;
-    this.bus = c.createGain();
-    this.bus.connect(this.out);
-    this.bus.connect(rev).connect(wet).connect(this.out);
+    this.out.gain.value = this.on ? 1 : 0;
+    const limit = c.createDynamicsCompressor();
+    limit.threshold.value = -4;
+    limit.knee.value = 3;
+    limit.ratio.value = 12;
+    limit.attack.value = 0.002;
+    limit.release.value = 0.12;
+    this.out.connect(limit).connect(c.destination);
+    this.band = c.createGain();
+    this.band.gain.value = LEVEL;
+    this.band.connect(this.out);
+  }
+
+  // Musikken fra begynnelsen
+  play() {
+    if (!this.ctx) return;
+    this.stop();
+    this.since = this.ctx.currentTime;
+    if (this.song) this.begin();
+  }
+
+  begin() {
+    const c = this.ctx;
+    let at = c.currentTime - this.since;
+    const late = at > 0.05;
+    if (at > LOOP[1]) at = LOOP[0] + ((at - LOOP[0]) % (LOOP[1] - LOOP[0]));
+    const s = c.createBufferSource();
+    const g = c.createGain();
+    s.buffer = this.song;
+    s.loop = true;
+    [s.loopStart, s.loopEnd] = LOOP;
+    g.gain.setValueAtTime(late ? 0 : 1, c.currentTime);
+    if (late) g.gain.linearRampToValueAtTime(1, c.currentTime + 0.8);
+    s.connect(g).connect(this.band);
+    s.start(0, at);
+    this.now = { s, g };
+  }
+
+  stop() {
+    this.since = undefined;
+    if (!this.now) return;
+    const { s, g } = this.now;
+    const t = this.ctx.currentTime;
+    g.gain.cancelScheduledValues(t);
+    g.gain.setTargetAtTime(0, t, 0.18);
+    s.stop(t + 1.2);
+    this.now = null;
+  }
+
+  // Musikken viker litt mens nøttene skrangler
+  duck(on) {
+    if (this.ctx) this.band.gain.setTargetAtTime(LEVEL * (on ? 0.55 : 1), this.ctx.currentTime, on ? 0.12 : 0.5);
   }
 
   toggle() {
     this.on = !this.on;
-    if (this.ctx) this.out.gain.setTargetAtTime(this.on ? 0.5 : 0, this.ctx.currentTime, 0.05);
+    if (this.ctx) this.out.gain.setTargetAtTime(this.on ? 1 : 0, this.ctx.currentTime, 0.05);
     return this.on;
   }
 
-  note(n, { delay = 0, vol = 0.22, len = 1.8 } = {}) {
+  // gap er korteste tid mellom to like lyder, spread er tilfeldig tonehøyde
+  effect(name, { vol = 1, delay = 0, gap = 0, spread = 0, pan = 0, pick, wait = false } = {}) {
     const c = this.ctx;
-    if (!c || c.state !== 'running') return;
+    if (!c || !this.fx || !this.on || (c.state !== 'running' && !wait)) return;
     const t = c.currentTime + delay;
-    [[1, 1, 1.3], [2, 0.22, 0.6], [3, 0.06, 0.25]].forEach(([mult, v, l]) => {
-      const o = c.createOscillator();
-      const g = c.createGain();
-      o.frequency.value = hz(n - 12) * mult;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(vol * v, t + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + len * l);
-      o.connect(g).connect(this.bus);
-      o.start(t);
-      o.stop(t + len * l + 0.05);
-    });
-  }
-
-  // En nøtt mot glasset: et kort dunk og litt klang. power er 0 til 1.
-  clack(power) {
-    const c = this.ctx;
-    if (!c || c.state !== 'running' || c.currentTime < (this.quiet || 0)) return;
-    const t = c.currentTime;
-    this.quiet = t + 0.022 + Math.random() * 0.03;
-    if (!this.click) {
-      this.click = c.createBuffer(1, c.sampleRate * 0.03, c.sampleRate);
-      const d = this.click.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 4;
+    if (gap) {
+      if (t < (this.next[name] || 0)) return;
+      this.next[name] = t + gap * (0.6 + Math.random() * 0.8);
     }
-    const knock = c.createBufferSource();
-    knock.buffer = this.click;
-    const band = c.createBiquadFilter();
-    band.type = 'bandpass';
-    band.frequency.value = 1100 + Math.random() * 1500;
-    band.Q.value = 2.5;
+    const all = CLIPS[name];
+    // Aldri samme opptak to ganger på rad
+    let i = pick ?? Math.floor(Math.random() * all.length);
+    if (pick === undefined && all.length > 1 && i === this.last[name]) i = (i + 1) % all.length;
+    this.last[name] = i;
+    const [from, len] = all[i];
+    const s = c.createBufferSource();
     const g = c.createGain();
-    g.gain.value = 0.25 + power * 1.1;
-    knock.connect(band).connect(g).connect(this.out);
-    knock.start(t);
-    const ring = c.createOscillator();
-    const r = c.createGain();
-    ring.frequency.value = 2900 + Math.random() * 1700;
-    r.gain.setValueAtTime(0.012 + 0.05 * power, t);
-    r.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-    ring.connect(r).connect(this.out);
-    ring.start(t);
-    ring.stop(t + 0.08);
+    s.buffer = this.fx;
+    s.playbackRate.value = 1 + (Math.random() * 2 - 1) * spread;
+    g.gain.value = vol;
+    let end = s.connect(g);
+    if (pan && c.createStereoPanner) {
+      const p = c.createStereoPanner();
+      p.pan.value = pan;
+      end = end.connect(p);
+    }
+    end.connect(this.out);
+    s.start(t, Math.max(0, from + this.shift), len);
   }
 
-  chord(notes, step = 0.09, opt = {}) {
-    notes.forEach((n, i) => this.note(n, { delay: i * step, ...opt }));
+  // Nøtt mot glass. power er 0 til 1.
+  clack(power) {
+    this.effect('glass', { vol: 0.2 + 1.1 * power ** 1.2, gap: 0.034, spread: 0.07, pan: Math.random() * 0.8 - 0.4 });
+  }
+
+  // Nøtt mot bordet
+  knock(power, pan) {
+    this.effect('bord', { vol: 0.05 + 0.3 * power, gap: 0.045, spread: 0.12, pan });
+  }
+
+  // Noen vibrafontoner som passer til tonearten
+  chime(n = 1) {
+    const from = Math.floor(Math.random() * (7 - n));
+    for (let i = 0; i < n; i++) this.effect('vibra', { vol: 0.4, delay: i * 0.085, pick: from + i });
   }
 }

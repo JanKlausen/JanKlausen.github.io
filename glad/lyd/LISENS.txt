@@ -1,0 +1,11 @@
+Musikk og lydeffekter på denne siden
+
+Melodien er «O Tannenbaum», en folkemelodi uten vern. Jazzarrangementet er laget for denne siden.
+
+Instrumentopptak:
+- Flygel: Salamander Grand Piano V3 av Alexander Holm, CC BY 3.0
+  https://creativecommons.org/licenses/by/3.0/ (klippet, stemt om og mikset)
+- Kontrabass, celesta og vibrafon: MS Basic / MuseScore_General av S. Christian Collins,
+  basert på FluidR3 av Frank Wen og FluidR3Mono av Michael Cowgill, MIT-lisens
+- Trommer med visper og bjeller: GeneralUser GS av S. Christian Collins
+- Nøtter, lokk og silke er laget med kode (kilde/fx.py)
