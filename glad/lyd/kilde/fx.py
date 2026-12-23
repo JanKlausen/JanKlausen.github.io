@@ -44,6 +44,14 @@ ns=[77,79,81,84,86,89]
 json.dump([dict(name='v',bank=J,program=11,length=12,notes=[[i*2.0,1.3,n,88] for i,n in enumerate(ns)])],open('t.json','w'));subprocess.run(['node','stems.mjs','t.json'])
 v=np.fromfile('out/v.f32','f4').reshape(-1,2).mean(1)
 for i in range(6):add('vibra',fin(v[i*2*SR:(i*2+2)*SR],.35,hall,.6,2.2))
+def crack():
+    t=T(.45);x=np.zeros(len(t))
+    for s0,a in((0,1),(.006,.7),(.019,.55),(.034,.4),(.058,.3),(.09,.2),(.13,.13)):
+        i=int(s0*SR);u=t[:len(t)-i];k=r.uniform(.8,1.3)
+        n=flt(r.standard_normal(len(u))*np.exp(-u/.0035),'bandpass',[900,9000]);n/=abs(n).max()
+        x[i:]+=a*(n+.6*modes(u,np.array([1250,2100,3300])*k,[.012,.008,.005],[1,.7,.4]))
+    return x+1.1*modes(t,[190,330],[.03,.02],[1,.6])
+add('sprekk',fin(crack(),.35,room,.85,.6))
 x=np.concatenate(out).astype('f4');x.tofile('fx.f32')
 subprocess.run('ffmpeg -v error -y -f f32le -ar 44100 -ac 1 -i fx.f32 -c:a libmp3lame -b:a 112k effekter.mp3',shell=True)
 json.dump(clips,open('clips.json','w'));print(clips,len(x)/SR)

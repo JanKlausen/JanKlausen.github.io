@@ -49,15 +49,20 @@ export function backdrop() {
   const pos = [];
   const nor = [];
   const idx = [];
+  // Flere, smalere felt: svært lange trekanter kan gi en svart strek i enkelte bilderuter
+  const xs = [-60, -24, ...Array.from({ length: 13 }, (_, i) => i * 2 - 12), 24, 60];
   pts.forEach(([z, y], i) => {
     const a = i === 0 ? 0 : i > 25 ? Math.PI / 2 : ((i - 1) / 24) * (Math.PI / 2);
-    for (const x of [-60, 60]) {
+    for (const x of xs) {
       pos.push(x, y, z);
       nor.push(0, Math.cos(a), Math.sin(a));
     }
     if (i) {
-      const k = i * 2;
-      idx.push(k - 2, k - 1, k, k, k - 1, k + 1);
+      const n = xs.length;
+      for (let j = 0; j < n - 1; j++) {
+        const k = i * n + j;
+        idx.push(k - n, k - n + 1, k, k, k - n + 1, k + 1);
+      }
     }
   });
   const g = new THREE.BufferGeometry();

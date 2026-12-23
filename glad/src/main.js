@@ -3,6 +3,7 @@ import { word } from './letters.js';
 import { Ribbon } from './ribbon.js';
 import { Gyro } from './gyro.js';
 import { Treats } from './treats.js';
+import { Shell } from './shell.js';
 import { Rattle } from './rattle.js';
 import { Sound } from './sound.js';
 import { COLOR, JAR, backdrop, jar, lacquer, letters, place, satin, shellTexture, studio } from './world.js';
@@ -14,7 +15,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = (id) => document.getElementById(id);
 
 // Tidslinjen, i sekunder etter at sløyfen er trukket opp
-const T = { fly: 0.2, write: 3.1, done: 10.4, tail0: 3.2, tail1: 6.2, view: 10.0, wide: 12.4, hero: 11.9, lid: 17.1, end: 18.3 };
+const T = { fly: 0.2, write: 3.1, done: 10.4, tail0: 3.2, tail1: 6.2, view: 11.5, wide: 13.1, hero: 12.3, lid: 17.1, look: 10.1, crack: 10.7, burst: 11.4, end: 18.3 };
 const NIB = V(Math.cos(0.49) * 0.86, Math.sin(0.49) * 0.86, 0.51).normalize();
 const HW = 0.2;
 const BOW = 0.23;
@@ -176,6 +177,15 @@ dot.material.roughness = 0.45;
 dot.material.clearcoat = 0.35;
 dot.castShadow = true;
 scene.add(dot);
+dot.material.map.wrapS = THREE.RepeatWrapping;
+const shell = new Shell(dot.material, BOXPOS);
+scene.add(shell.group);
+// Den ristede kjernen som kommer frem når skallet ryker
+const kernel = new THREE.Mesh(new THREE.SphereGeometry(0.8, 64, 40).scale(1, 0.95, 1), lacquer('#e9c78d'));
+kernel.material.roughness = 0.45;
+kernel.material.clearcoat = 0.3;
+kernel.castShadow = kernel.receiveShadow = true;
+scene.add(kernel);
 
 const treats = new Treats(92, BOXPOS);
 scene.add(treats.group);
@@ -367,6 +377,13 @@ function setCamera(dt) {
   const q = mixV(A0, A2, a);
   mixV(p, P1, c);
   mixV(q, A1, c);
+  // Tett på nøtta over i-en når den sprekker
+  const f = smooth(T.look, T.crack + 0.15, day) * (1 - smooth(T.burst + 0.12, T.wide, day));
+  if (f) {
+    const [ix, iy] = L.iAt;
+    mixV(p, V(ix + 1.1, iy + 1.5, 8.4), f);
+    mixV(q, V(ix + 0.55, iy + 1.3, 0), f);
+  }
   cam.p.lerp(p, dt < 0 ? 1 : 1 - Math.exp(-dt * 5));
   cam.q.lerp(q, dt < 0 ? 1 : 1 - Math.exp(-dt * 5));
   // Liten bevegelse så dybden alltid synes, pluss det brukeren drar
@@ -384,14 +401,14 @@ function setCamera(dt) {
 }
 
 // Glasset løftes frem mot kameraet, snurrer, viser baksiden og går tilbake
-const HERO = 5;
+const HERO = 4.8;
 const heroPos = V(0, 0, 0);
 const eye = V(0, 0, 0);
 function setJar(now) {
   const h = now - state.hero;
   const on = state.hero >= 0 && h < HERO;
   const r = smooth(0, 1, state.shake);
-  const p = Math.max(r, on ? smooth(0, 1.6, h) * (1 - smooth(3.5, HERO, h)) : 0);
+  const p = Math.max(r, on ? smooth(0, 1.6, h) * (1 - smooth(3.4, HERO, h)) : 0);
   const w = Math.max(3 / camera.aspect, 4.6) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   // Følg kameraet nesten helt, så glasset blir midt i bildet også når telefonen vippes
   eye.copy(cam.p).lerp(camera.position, 0.85);
@@ -565,6 +582,29 @@ function update(dt) {
   dot.position.set(L.iAt[0] + 0.42, L.iAt[1] + 1.72, 0.2);
   dot.scale.setScalar(Math.max(0.001, 0.33 * pop));
   dot.rotation.set(0, (1 - clamp((now - (iTime ?? 0)) / 1.1)) ** 2 * 7 + Math.sin(t * 0.9) * 0.35 * live - 0.3, -0.1);
+  // Når teksten er ferdig, dirrer nøtta, slår sprekker og sprenger skallet
+  const crack = clamp((now - T.crack) / (T.burst - T.crack));
+  const done = now >= T.burst;
+  if (crack > 0 && !done) {
+    const shiver = crack * crack * 0.05 * live;
+    dot.position.x += Math.sin(t * 71) * shiver;
+    dot.position.y += Math.sin(t * 93 + 1) * shiver;
+    dot.rotation.z += Math.sin(t * 57) * shiver * 3;
+    shell.hold(dot, crack);
+    if (crack > 0.25) music.effect('bord', { vol: 0.12 + crack * 0.2, gap: 0.11, spread: 0.3 });
+  }
+  kernel.visible = crack > 0;
+  kernel.position.copy(dot.position);
+  kernel.rotation.copy(dot.rotation);
+  kernel.scale.setScalar(0.33 * (done ? elastic(clamp((now - T.burst) / 0.9 + 0.12)) * 1.12 : 1));
+  once('burst', done && dot.visible, () => {
+    shell.hold(dot, 1);
+    shell.burst(dot);
+    state.pulse.push({ s: L.cues[4], t });
+    music.effect('sprekk', { vol: 0.9, pan: -0.3 });
+  });
+  if (crack > 0) dot.visible = false;
+  for (let i = 0; i < 3; i++) shell.step(dt / 3, treats.half);
   once('dot', iTime !== undefined, () => music.chime());
 
   once('hero', now >= T.hero && !calm, () => {
@@ -658,6 +698,7 @@ function replay() {
   Object.assign(state, { T: -1, t: 0, enter: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
   passed.fill(-1);
   treats.reset();
+  shell.reset();
   music.stop();
   music.wait();
   gift.position.copy(BOXPOS);
@@ -880,11 +921,13 @@ function frame(ms) {
 
 update(0);
 setCamera(-1);
+// Gjør klart alt som dukker opp senere, så det ikke hakker når skallet ryker
+renderer.compile(scene, camera);
 document.body.classList.add('ready');
 music.load();
 if (DEV) {
   window.glad = {
-    state, open, gyro, update, renderer, camera, treats, rattle, gift, ease, music, writer, layout: () => L,
+    state, open, gyro, update, renderer, camera, treats, shell, T, rattle, gift, ease, music, writer, layout: () => L,
     run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
     draw: () => renderer.render(scene, camera),
   };
