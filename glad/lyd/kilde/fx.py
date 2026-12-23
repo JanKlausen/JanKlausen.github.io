@@ -39,11 +39,11 @@ def add(n,x):
 for i in range(10):add('glass',fin(nut(True),.22,room,.8,.38))
 for i in range(6):add('bord',fin(nut(False),.25,room,.8,.3))
 add('lokk',fin(lidclick(),.25,room,.7,.45));add('plopp',fin(pop(),.3,room,.8,.5));add('silke',fin(silk(),.2,room,.5,1.0))
-J=glob.glob('node_modules/@jean-is/sounds/vibraphone.*')[0]
-ns=[77,79,81,84,86,89]
-json.dump([dict(name='v',bank=J,program=11,length=12,notes=[[i*2.0,1.3,n,88] for i,n in enumerate(ns)])],open('t.json','w'));subprocess.run(['node','stems.mjs','t.json'])
+J=glob.glob('node_modules/@jean-is/sounds/celesta.*')[0]
+ns=[78,81,83,86,88,90] # D-dur pentaton, som musikken
+json.dump([dict(name='v',bank=J,program=8,length=12,notes=[[i*2.0,1.3,n,88] for i,n in enumerate(ns)])],open('t.json','w'));subprocess.run(['node','stems.mjs','t.json'])
 v=np.fromfile('out/v.f32','f4').reshape(-1,2).mean(1)
-for i in range(6):add('vibra',fin(v[i*2*SR:(i*2+2)*SR],.35,hall,.6,2.2))
+for i in range(6):add('toner',fin(v[i*2*SR:(i*2+2)*SR],.35,hall,.6,2.2))
 def crack():
     t=T(.45);x=np.zeros(len(t))
     for s0,a in((0,1),(.006,.7),(.019,.55),(.034,.4),(.058,.3),(.09,.2),(.13,.13)):

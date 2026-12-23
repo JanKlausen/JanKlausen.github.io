@@ -1,6 +1,6 @@
-// Musikken er et ferdig opptak som følger tidslinjen i main.js: temaet starter når båndet skriver,
-// trommene når hilsenen er ferdig, og melodien løfter seg når lokket går av. Etterpå går den i løkke.
-const LOOP = [37.62, 92.34];
+// Musikken er et ferdig opptak som følger tidslinjen i main.js: melodien starter når båndet skriver,
+// celloen kommer inn og melodien løfter seg når lokket går av. Etterpå går andre vers i løkke.
+const LOOP = [64.98, 119.7];
 // Mens glasset venter på å bli åpnet
 const WAIT = [6.84, 20.52];
 const LEVEL = 1;
@@ -11,7 +11,7 @@ const CLIPS = {
   lokk: [[6.76, 0.45]],
   plopp: [[7.27, 0.5]],
   silke: [[7.83, 1.0]],
-  vibra: [[8.89, 2.2], [11.15, 2.2], [13.41, 2.2], [15.67, 2.2], [17.93, 2.2], [20.19, 2.2]],
+  toner: [[8.89, 2.2], [11.15, 2.2], [13.41, 2.2], [15.67, 2.2], [17.93, 2.2], [20.19, 2.2]],
   sprekk: [[22.45, 0.6]],
 };
 const TICK = 0.1; // et lite klikk i starten av filen viser om nettleseren forskyver lyden
@@ -35,19 +35,20 @@ export class Sound {
     });
   }
 
-  // Lastes i bakgrunnen. Uten lyd virker siden som før.
+  // Lastes i bakgrunnen. Øk v når en lydfil byttes, ellers kan telefonen spille den gamle.
+  // Uten lyd virker siden som før.
   load() {
-    get('lyd/ventemusikk.mp3').then((b) => {
+    get('lyd/ventemusikk.mp3?v=2').then((b) => {
       this.idle = b;
       if (this.wanted) this.wait();
     }).catch(() => {});
-    get('lyd/effekter.mp3').then((b) => {
+    get('lyd/effekter.mp3?v=2').then((b) => {
       const d = b.getChannelData(0);
       const i = d.findIndex((v) => Math.abs(v) > 0.2);
       this.shift = i < 0 ? 0 : i / b.sampleRate - TICK;
       this.fx = b;
     }).catch(() => {});
-    get('lyd/musikk.mp3').then((b) => {
+    get('lyd/musikk.mp3?v=2').then((b) => {
       this.song = b;
       if (this.since !== undefined) this.begin();
     }).catch(() => {});
@@ -188,9 +189,9 @@ export class Sound {
     this.effect('bord', { vol: 0.05 + 0.3 * power, gap: 0.045, spread: 0.12, pan });
   }
 
-  // Noen vibrafontoner som passer til tonearten
+  // Noen celestatoner som passer til tonearten
   chime(n = 1) {
     const from = Math.floor(Math.random() * (7 - n));
-    for (let i = 0; i < n; i++) this.effect('vibra', { vol: 0.4, delay: i * 0.085, pick: from + i });
+    for (let i = 0; i < n; i++) this.effect('toner', { vol: 0.4, delay: i * 0.085, pick: from + i });
   }
 }
