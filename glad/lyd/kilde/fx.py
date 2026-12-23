@@ -52,6 +52,14 @@ def crack():
         x[i:]+=a*(n+.6*modes(u,np.array([1250,2100,3300])*k,[.012,.008,.005],[1,.7,.4]))
     return x+1.1*modes(t,[190,330],[.03,.02],[1,.6])
 add('sprekk',fin(crack(),.35,room,.85,.6))
+def snap(): # mindre skall som sprekker mot bordet
+    t=T(.3);x=np.zeros(len(t))
+    for s0,a in((0,1),(.008+.006*r.random(),.6),(.022+.012*r.random(),.4),(.05+.03*r.random(),.22)):
+        i=int(s0*SR);u=t[:len(t)-i];k=r.uniform(1.1,1.7)
+        n=flt(r.standard_normal(len(u))*np.exp(-u/.0025),'bandpass',[1200,10000]);n/=abs(n).max()
+        x[i:]+=a*(n+.6*modes(u,np.array([1250,2100,3300])*k,[.009,.006,.004],[1,.7,.4]))
+    return x+.8*modes(t,[300*r.uniform(.85,1.2),520],[.018,.012],[1,.6])
+for i in range(6):add('knekk',fin(snap(),.3,room,.8,.36))
 x=np.concatenate(out).astype('f4');x.tofile('fx.f32')
 subprocess.run('ffmpeg -v error -y -f f32le -ar 44100 -ac 1 -i fx.f32 -c:a libmp3lame -b:a 112k effekter.mp3',shell=True)
 json.dump(clips,open('clips.json','w'));print(clips,len(x)/SR)

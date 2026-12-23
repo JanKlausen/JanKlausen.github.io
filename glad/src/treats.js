@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { JAR, halfNut, lacquer, shellTexture } from './world.js';
+import { Splinters } from './shell.js';
 import { rng } from './util.js';
 
 const G = 11;
@@ -10,7 +11,10 @@ export const KINDS = [
   { geo: () => new THREE.SphereGeometry(0.88, 44, 28), map: shellTexture, lean: 0.4, spin: 3, sit: 1, colors: ['#f0ddcb', '#ffffff'] },
 ];
 
-// Macadamianøtter som drysser ned og blir liggende rundt glasset.
+const BARE = KINDS[2];
+const NONE = new THREE.Matrix4().makeScale(0, 0, 0);
+
+// Macadamianøtter som drysser ned og blir liggende rundt glasset. De med skall sprekker når de treffer bordet.
 export class Treats {
   constructor(max, origin) {
     this.max = max;
@@ -31,6 +35,14 @@ export class Treats {
       this.group.add(m);
       return m;
     });
+    // Kjernene som kommer frem når skallet ryker, med samme plass i rekken som nøtta
+    this.bare = new THREE.InstancedMesh(new THREE.SphereGeometry(BARE.size, 28, 18).scale(1, 0.93, 1), this.meshes[2].material, max);
+    this.bare.castShadow = this.bare.receiveShadow = true;
+    this.bare.frustumCulled = false;
+    for (let i = 0; i < max; i++) this.bare.setColorAt(i, new THREE.Color(BARE.colors[(i >> 1) % BARE.colors.length]));
+    this.bare.count = 0;
+    this.splinters = new Splinters(this.meshes[0].material, max, origin);
+    this.group.add(this.bare, this.splinters.group);
     this.items = [];
     this.next = 0;
     this.half = 5;
@@ -41,18 +53,26 @@ export class Treats {
     this.dq = new THREE.Quaternion();
     this.ax = new THREE.Vector3();
     this.flat = new THREE.Quaternion();
+    this.tint = new THREE.Color();
   }
 
   reset() {
     this.items.length = 0;
     this.next = 0;
     for (const m of this.meshes) m.count = 0;
+    this.bare.count = 0;
+    this.splinters.reset();
   }
 
   spawn() {
     const r = this.rand;
     const h = this.items[this.next] || (this.items[this.next] = { p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() });
-    Object.assign(h, KINDS[this.next % KINDS.length]);
+    const kind = this.next % KINDS.length;
+    Object.assign(h, KINDS[kind]);
+    h.i = this.next;
+    h.shell = KINDS[kind].map === shellTexture;
+    h.cracked = false;
+    this.splinters.clear(h.i);
     this.next = (this.next + 1) % this.max;
     h.r = (0.18 + r() * 0.06) * this.scale;
     h.p.set((r() * 2 - 1) * this.half * 0.85, this.top + r() * 3, -0.4 + r() * 4);
@@ -64,8 +84,22 @@ export class Treats {
     h.rest = 0;
   }
 
+  // Skallet ryker og kjernen spretter videre
+  crack(h, power) {
+    const n = this.meshes.length;
+    this.meshes[h.i % n].getColorAt(Math.floor(h.i / n), this.tint);
+    this.splinters.burst(h.i, h, h.r * 1.15, this.tint, power);
+    h.shell = false;
+    h.cracked = true;
+    h.sit = BARE.sit;
+    h.lean = BARE.lean;
+    h.spin = BARE.spin;
+    this.crackle?.(power, h.p.x);
+  }
+
   // Et dunk i bordet får nøttene til å hoppe
   kick(power) {
+    this.splinters.kick(power);
     for (const h of this.items) {
       if (h.p.y > h.r * 1.5) continue;
       const k = power * (0.4 + Math.random() * 0.6);
@@ -79,6 +113,7 @@ export class Treats {
 
   step(dt) {
     const { items, o, half } = this;
+    this.splinters.step(dt, half);
     for (const h of items) {
       h.age += dt;
       if (h.rest > 0.6) continue;
@@ -87,7 +122,9 @@ export class Treats {
       const lim = h.r * h.sit;
       if (h.p.y < lim) {
         h.p.y = lim;
-        if (h.v.y < -1.5) this.hit?.(Math.min(1, -h.v.y / 12), h.p.x);
+        const power = Math.min(1, -h.v.y / 12);
+        if (h.shell) this.crack(h, power);
+        else if (h.v.y < -1.5) this.hit?.(power, h.p.x);
         h.v.y = h.v.y < -0.9 ? -h.v.y * 0.32 : 0;
         h.v.x *= 0.7;
         h.v.z *= 0.7;
@@ -156,11 +193,16 @@ export class Treats {
     const n = this.meshes.length;
     this.items.forEach((h, i) => {
       const s = h.r * 1.15 * Math.min(1, 0.3 + h.age * 4);
-      this.meshes[i % n].setMatrixAt(Math.floor(i / n), this.m.compose(h.p, h.q, this.S.set(s, s, s)));
+      this.m.compose(h.p, h.q, this.S.set(s, s, s));
+      this.bare.setMatrixAt(i, h.cracked ? this.m : NONE);
+      this.meshes[i % n].setMatrixAt(Math.floor(i / n), h.cracked ? NONE : this.m);
     });
     this.meshes.forEach((m, k) => {
       m.count = Math.ceil((this.items.length - k) / n);
       m.instanceMatrix.needsUpdate = true;
     });
+    this.bare.count = this.items.length;
+    this.bare.instanceMatrix.needsUpdate = true;
+    this.splinters.draw();
   }
 }

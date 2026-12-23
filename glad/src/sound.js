@@ -13,6 +13,7 @@ const CLIPS = {
   silke: [[7.83, 1.0]],
   toner: [[8.89, 2.2], [11.15, 2.2], [13.41, 2.2], [15.67, 2.2], [17.93, 2.2], [20.19, 2.2]],
   sprekk: [[22.45, 0.6]],
+  knekk: [[23.11, 0.36], [23.53, 0.36], [23.95, 0.36], [24.37, 0.36], [24.79, 0.36], [25.21, 0.36]],
 };
 const TICK = 0.1; // et lite klikk i starten av filen viser om nettleseren forskyver lyden
 
@@ -42,7 +43,7 @@ export class Sound {
       this.idle = b;
       if (this.wanted) this.wait();
     }).catch(() => {});
-    get('lyd/effekter.mp3?v=2').then((b) => {
+    get('lyd/effekter.mp3?v=3').then((b) => {
       const d = b.getChannelData(0);
       const i = d.findIndex((v) => Math.abs(v) > 0.2);
       this.shift = i < 0 ? 0 : i / b.sampleRate - TICK;
@@ -187,6 +188,11 @@ export class Sound {
   // Nøtt mot bordet
   knock(power, pan) {
     this.effect('bord', { vol: 0.05 + 0.3 * power, gap: 0.045, spread: 0.12, pan });
+  }
+
+  // Skall som sprekker mot bordet
+  crack(power, pan) {
+    this.effect('knekk', { vol: 0.12 + 0.4 * power, gap: 0.05, spread: 0.15, pan });
   }
 
   // Noen celestatoner som passer til tonearten
