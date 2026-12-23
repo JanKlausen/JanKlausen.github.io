@@ -172,7 +172,7 @@ export class Smash {
 
   // Tegner alt som ellers er skjult en gang mens siden lastes, så telefonen ikke må stoppe opp for det senere
   warm(draw) {
-    const parts = this.treats.splinters.flatMap((s) => s.parts.map((p) => p.mesh));
+    const parts = [...this.treats.splinters.flatMap((s) => s.parts.map((p) => p.mesh)), ...this.treats.heap.all];
     this.group.visible = this.lines.mesh.visible = true;
     for (const m of parts) m.count = 1;
     draw();
@@ -190,10 +190,17 @@ export class Smash {
     mesh.geometry.setDrawRange(0, n);
   }
 
+  // Opp på haugen, hvis det ligger nøtter der
+  lift(to) {
+    to.y += this.treats.heap.ground(to.x, to.z);
+    return to;
+  }
+
   // Et sted på bordet
   spot() {
     const r = this.rand;
-    return this.to.set((r() * 2 - 1) * (this.treats.half - 0.25), 0.03, -0.4 + r() * 4.2);
+    this.to.set((r() * 2 - 1) * (this.treats.half - 0.25), 0.03, -0.4 + r() * 4.2);
+    return this.lift(this.to);
   }
 
   burst(camera) {
@@ -221,6 +228,8 @@ export class Smash {
       else launch(b, dir, this.spot(), 0.9 + r() * 0.8, 0.7 + r() * 1.3);
       b.land = () => this.sound.tinkle(0.3 + r() * 0.7, b.p.x / treats.half);
     }
+    // Lenger frem når gulvet er fullt, så de ikke havner bak haugen
+    const front = treats.heap.size > 40 ? 1.2 : 0;
     this.papers.forEach((b, i) => {
       b.p.copy(b.centre);
       gift.localToWorld(b.p);
@@ -230,14 +239,14 @@ export class Smash {
       b.w.multiplyScalar(0.25);
       // Etikettene daler ned og blir stående på skrå, så de kan leses
       b.flat.setFromEuler(new THREE.Euler(-0.75, i ? -0.25 : 0.3, 0, 'YXZ'));
-      launch(b, dir.copy(b.p).sub(mid).normalize(), this.to.set(i ? 0.95 : -0.95, b.low, i ? 1.5 : 2.1), 2.1 + i * 0.3, 0.8, 4.5);
+      launch(b, dir.copy(b.p).sub(mid).normalize(), this.lift(this.to.set(i ? 0.95 : -0.95, b.low, (i ? 1.5 : 2.1) + front)), 2.1 + i * 0.3, 0.8, 4.5);
     });
     const { cap } = this;
     this.scene.attach(this.lid);
     fling(cap, r);
     cap.w.set(5, 1, 3);
     cap.flat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.6);
-    launch(cap, dir.set(0, 1, 0), this.to.set(0.35, cap.low, 0.3), 1.7, 0.5);
+    launch(cap, dir.set(0, 1, 0), this.lift(this.to.set(0.35, cap.low, 0.3 + front * 2)), 1.7, 0.5);
     cap.land = () => this.sound.effect('lokk', { vol: 0.8 });
 
     // Bitene av nøttene i glasset spres
@@ -252,8 +261,9 @@ export class Smash {
         dir.copy(b.p).sub(mid).normalize().multiplyScalar(0.6).add(this.view.clone().multiplyScalar(r() * 0.8));
         this.to.copy(to);
         this.to.x = clamp(to.x + (r() - 0.5) * 1.3, 0.2 - treats.half, treats.half - 0.2);
+        this.to.y = 0.03;
         this.to.z = clamp(to.z + (r() - 0.5) * 1.1, -0.5, 3.9);
-        launch(b, dir, this.to, 0.8 + r() * 0.8, 0.5 + r() * 1.3);
+        launch(b, dir, this.lift(this.to), 0.8 + r() * 0.8, 0.5 + r() * 1.3);
       }
     }
   }
@@ -279,6 +289,7 @@ export class Smash {
     }
     for (const b of [...this.papers, this.cap]) if (b.rest <= 0.8) fall(b, dt, treats.half, this.jar, b.low);
     // Trykkbølgen tar nøttene på bordet, de nærmeste først
+    if (this.age > 0.7) treats.heap.smash(true);
     if (this.age < 2) for (const h of treats.items) if (Math.hypot(h.p.x - this.jar.x, h.p.z - this.jar.z) < (this.age - 0.45) * 9) treats.crush(h);
   }
 

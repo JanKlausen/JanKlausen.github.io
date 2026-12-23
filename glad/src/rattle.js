@@ -16,8 +16,8 @@ export class Rattle {
     this.gift = gift;
     this.hit = hit;
     this.group = new THREE.Group();
-    this.meshes = sources.map((s) => {
-      const m = new THREE.InstancedMesh(s.geometry, s.material, Math.ceil(N / sources.length));
+    this.meshes = sources.map((s, i) => {
+      const m = new THREE.InstancedMesh(KINDS[i].geo(true), s.material, Math.ceil(N / sources.length));
       m.instanceColor = s.instanceColor;
       m.frustumCulled = false;
       m.receiveShadow = true;

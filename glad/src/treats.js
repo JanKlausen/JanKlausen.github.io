@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { JAR, halfNut, lacquer, shellTexture } from './world.js';
+import { Heap } from './heap.js';
 import { chunks, halves, husks } from './shell.js';
-import { rng } from './util.js';
+import { clamp, rng } from './util.js';
 
 const G = 11;
+// fine er til nøttene inni glasset, som vises på nært hold
+const ball = (fine) => new THREE.SphereGeometry(0.88, fine ? 44 : 26, fine ? 28 : 16);
 export const KINDS = [
-  { geo: () => new THREE.SphereGeometry(0.88, 44, 28), map: shellTexture, lean: -0.5, spin: 3, sit: 1, colors: ['#ffffff', '#e8d6c6', '#fff1dd'] },
-  { geo: halfNut, lean: -0.75, spin: 0.35, sit: 0.8, paint: true, colors: ['#ffffff'] },
-  { geo: () => new THREE.SphereGeometry(0.66, 36, 24).scale(1, 0.93, 1), lean: 0, spin: 1, sit: 0.72, size: 0.66, colors: ['#f3e2bf', '#ead2a4', '#f7ead0'] },
-  { geo: () => new THREE.SphereGeometry(0.88, 44, 28), map: shellTexture, lean: 0.4, spin: 3, sit: 1, colors: ['#f0ddcb', '#ffffff'] },
+  { geo: ball, map: shellTexture, lean: -0.5, spin: 3, sit: 1, colors: ['#ffffff', '#e8d6c6', '#fff1dd'] },
+  { geo: (fine) => (fine ? halfNut() : halfNut(24, 8)), lean: -0.75, spin: 0.35, sit: 0.8, paint: true, colors: ['#ffffff'] },
+  { geo: (fine) => new THREE.SphereGeometry(0.66, fine ? 36 : 22, fine ? 24 : 14).scale(1, 0.93, 1), lean: 0, spin: 1, sit: 0.72, size: 0.66, colors: ['#f3e2bf', '#ead2a4', '#f7ead0'] },
+  { geo: ball, map: shellTexture, lean: 0.4, spin: 3, sit: 1, colors: ['#f0ddcb', '#ffffff'] },
 ];
 
 const BARE = KINDS[2];
@@ -36,7 +39,7 @@ export class Treats {
       return m;
     });
     // Kjernene som kommer frem når skallet ryker, med samme plass i rekken som nøtta
-    this.bare = new THREE.InstancedMesh(new THREE.SphereGeometry(BARE.size, 28, 18).scale(1, 0.93, 1), this.meshes[2].material, max / 2);
+    this.bare = new THREE.InstancedMesh(BARE.geo(), this.meshes[2].material, max / 2);
     this.bare.castShadow = this.bare.receiveShadow = true;
     this.bare.frustumCulled = false;
     for (let i = 0; i < max / 2; i++) this.bare.setColorAt(i, new THREE.Color(BARE.colors[i % BARE.colors.length]));
@@ -47,6 +50,8 @@ export class Treats {
     this.jar = halves(this.meshes[0].material, this.meshes[2].material, inside, origin);
     this.splinters = [this.husks, this.chunks, this.jar.husks, this.jar.chunks];
     this.group.add(this.bare, ...this.splinters.map((s) => s.group));
+    this.heap = origin.heap = new Heap(this.meshes[2].material, this.meshes[0].material, this.meshes[1].material, BARE.size);
+    this.group.add(this.heap.group);
     this.items = [];
     this.next = 0;
     this.half = 5;
@@ -66,10 +71,28 @@ export class Treats {
     for (const m of this.meshes) m.count = 0;
     this.bare.count = 0;
     for (const s of this.splinters) s.reset();
+    this.heap.reset(this.half);
+    this.moved = true;
   }
 
+  // Den eldste nøtta blir en del av haugen, så plassen kan brukes på nytt
+  settle(h) {
+    const k = h.i % this.meshes.length;
+    const mesh = h.cracked ? this.bare : this.meshes[k];
+    const at = Math.floor(h.i / this.meshes.length);
+    mesh.getColorAt(h.cracked ? at * 2 + (k ? 1 : 0) : at, this.tint);
+    this.heap.add(h, k === 1, h.r * 1.15, this.tint, this.husks.nuts[h.i]);
+  }
+
+  // Er alle plassene fortsatt i lufta, blir det ingen ny nøtt
   spawn() {
     const r = this.rand;
+    const old = this.items[this.next];
+    if (old && !old.crushed) {
+      if (old.rest <= 0.6 && old.age < 5) return;
+      this.settle(old);
+    }
+    this.moved = true;
     const h = this.items[this.next] || (this.items[this.next] = { p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() });
     const kind = this.next % KINDS.length;
     Object.assign(h, KINDS[kind]);
@@ -101,6 +124,7 @@ export class Treats {
     if (h.crushed) return;
     this.mash(h.i, KINDS[h.i % KINDS.length], h, h.r * 1.15, 0.7);
     h.crushed = true;
+    this.moved = true;
     this.crackle?.(0.5, h.p.x);
   }
 
@@ -120,8 +144,9 @@ export class Treats {
   // Et dunk i bordet får nøttene til å hoppe
   kick(power) {
     for (const s of this.splinters) s.kick(power);
+    this.moved = true;
     for (const h of this.items) {
-      if (h.crushed || h.p.y > h.r * 1.5) continue;
+      if (h.crushed || h.p.y > Math.max(h.r, this.heap.rest(h.p.x, h.p.z)) + h.r * 0.5) continue;
       const k = power * (0.4 + Math.random() * 0.6);
       h.rest = 0;
       h.v.y += 2.6 * k;
@@ -132,17 +157,25 @@ export class Treats {
   }
 
   step(dt) {
-    const { items, o, half } = this;
+    const { items, o, half, heap } = this;
     for (const s of this.splinters) s.step(dt, half);
     for (const h of items) {
       if (h.crushed) continue;
       h.age += dt;
       if (h.rest > 0.6) continue;
+      this.moved = true;
       h.v.y -= G * dt;
       h.p.addScaledVector(h.v, dt);
-      const lim = h.r * h.sit;
+      const pile = heap.rest(h.p.x, h.p.z);
+      const lim = Math.max(h.r * h.sit, pile);
       if (h.p.y < lim) {
         h.p.y = lim;
+        if (pile) {
+          // Triller ned i gropene i haugen
+          const e = 0.06;
+          h.v.x -= clamp((heap.rest(h.p.x + e, h.p.z) - heap.rest(h.p.x - e, h.p.z)) / (2 * e), -2, 2) * 9 * dt;
+          h.v.z -= clamp((heap.rest(h.p.x, h.p.z + e) - heap.rest(h.p.x, h.p.z - e)) / (2 * e), -2, 2) * 9 * dt;
+        }
         const power = Math.min(1, -h.v.y / 12);
         if (h.shell) this.crack(h, power);
         else if (h.v.y < -1.5) this.hit?.(power, h.p.x);
@@ -212,6 +245,10 @@ export class Treats {
   }
 
   draw() {
+    for (const s of this.splinters) s.draw();
+    // Ligger alt stille, er det ingenting nytt å sende til skjermkortet
+    if (!this.moved) return;
+    this.moved = false;
     const n = this.meshes.length;
     const used = this.meshes.map(() => 0);
     let bare = 0;
@@ -236,6 +273,5 @@ export class Treats {
     });
     this.bare.count = bare;
     this.bare.instanceMatrix.needsUpdate = true;
-    for (const s of this.splinters) s.draw();
   }
 }

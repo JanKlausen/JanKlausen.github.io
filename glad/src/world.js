@@ -155,18 +155,18 @@ const tint = (g, color) => {
 };
 
 // Halv nøtt: skall med tykk kant og den lyse kjernen inni, åpningen mot +z
-export function halfNut() {
-  const lathe = (pts, color) => tint(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 48).rotateX(Math.PI / 2), color);
+export function halfNut(around = 48, along = 12) {
+  const lathe = (pts, color) => tint(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), around).rotateX(Math.PI / 2), color);
   const arc = (r, from, to) =>
-    Array.from({ length: 13 }, (_, i) => {
-      const a = from + ((to - from) * i) / 12;
+    Array.from({ length: along + 1 }, (_, i) => {
+      const a = from + ((to - from) * i) / along;
       return [Math.max(0, Math.cos(a) * r), Math.sin(a) * r];
     });
   return mergeGeometries([
     lathe(arc(0.88, -Math.PI / 2, 0), '#94603a'),
     lathe([[0.88, 0], [0.86, 0.03], [0.74, 0.03], [0.72, 0]], '#c99a66'),
     lathe(arc(0.72, 0, -Math.PI / 2), '#6b3f20'),
-    tint(new THREE.SphereGeometry(0.62, 36, 24).translate(0, 0, -0.04), '#f3e2bf'),
+    tint(new THREE.SphereGeometry(0.62, Math.round(around * 0.75), along * 2).translate(0, 0, -0.04), '#f3e2bf'),
   ]);
 }
 

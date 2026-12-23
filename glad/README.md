@@ -9,3 +9,4 @@ Hilsenen bak QR-koden på et glass hjemmelaget macadamiasmør. Dra i sløyfen, s
 - Brukstipsene står som vanlig tekst i `index.html`.
 - Rister man telefonen til slutt, blir smøret til hele nøtter som skrangler i glasset (`src/rattle.js`).
 - Rister man lenge, knuses nøttene i glasset, og til slutt ryker glasset også (`src/smash.js`). Tidene står ved `CRUSH`, `TELL`, `CRACKS` og `SMASH` i `src/main.js`.
+- Trykk på bakgrunnen gir flere nøtter. De som har falt til ro, går over i en haug som ikke regnes ut lenger (`src/heap.js`).

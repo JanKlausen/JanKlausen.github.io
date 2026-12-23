@@ -188,7 +188,7 @@ kernel.material.clearcoat = 0.3;
 kernel.castShadow = kernel.receiveShadow = true;
 scene.add(kernel);
 
-const treats = new Treats(92, BOXPOS, N);
+const treats = new Treats(64, BOXPOS, N);
 scene.add(treats.group);
 treats.hit = (power, x) => music.knock(power, clamp(x / 5, -0.7, 0.7));
 treats.crackle = (power, x) => music.crack(power, clamp(x / 5, -0.7, 0.7));
