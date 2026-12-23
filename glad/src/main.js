@@ -416,7 +416,7 @@ const force = V(0, 0, 0);
 const turned = new THREE.Quaternion();
 function shake(dt) {
   const ready = state.T > T.end && state.T - state.hero > HERO && !tips.open && (!calm || state.wantsTilt);
-  state.still = ready && gyro.energy > (state.shake ? 0.25 : 1.5) ? 0 : state.still + dt;
+  state.still = ready && gyro.energy > (state.shake ? 0.6 : 1.5) ? 0 : state.still + dt;
   const on = ready && state.still < 1.5;
   if (on) state.shaken = true;
   state.shake = clamp(state.shake + (on ? dt / 0.6 : -dt / 1.2));
@@ -561,7 +561,14 @@ function update(dt) {
   if (now >= 0) setJar(now);
   // Tipset om risting vises bare hvis telefonen faktisk melder fra om bevegelse
   const tell = now > T.end + 1.5 && now < T.end + 11 && gyro.canShake && !state.shaken && !tips.open && (!calm || state.wantsTilt);
-  if ($('hint').hidden === tell) $('hint').hidden = !tell;
+  // Svaret kommer når nøttene faller til ro
+  const calmDown = state.shaken && state.still > 0.25 && state.still < 7.5 && !tips.open;
+  const say = calmDown ? 'Nøttene er allerede ferdig ristet, ta det med ro.' : tell ? 'Prøv å riste telefonen.' : '';
+  if (state.said !== say) {
+    state.said = say;
+    if (say) $('hint').textContent = say;
+    $('hint').hidden = !say;
+  }
 
   // Lokket spretter av og nøttene drysser
   const o = clamp((now - T.lid) / 1.15);
