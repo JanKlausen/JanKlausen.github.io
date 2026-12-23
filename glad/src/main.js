@@ -4,7 +4,7 @@ import { Ribbon } from './ribbon.js';
 import { Gyro } from './gyro.js';
 import { Treats } from './treats.js';
 import { Rattle } from './rattle.js';
-import { MusicBox } from './sound.js';
+import { Sound } from './sound.js';
 import { COLOR, JAR, backdrop, jar, lacquer, letters, place, satin, shellTexture, studio } from './world.js';
 import { clamp, elastic, hermite, lerp, outBack, smooth } from './util.js';
 
@@ -179,6 +179,7 @@ scene.add(dot);
 
 const treats = new Treats(92, BOXPOS);
 scene.add(treats.group);
+treats.hit = (power, x) => music.knock(power, clamp(x / 5, -0.7, 0.7));
 const rattle = new Rattle(treats.meshes, (power) => music.clack(power));
 rattle.group.visible = false;
 body.add(rattle.group);
@@ -295,9 +296,9 @@ function layout(wide) {
 
 /* ---------- Tilstand ---------- */
 const tips = $('tips');
-const music = new MusicBox();
+const music = new Sound();
 const gyro = new Gyro();
-const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0 };
+const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, shaking: false };
 const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
@@ -420,6 +421,13 @@ function shake(dt) {
   const on = ready && state.still < 1.5;
   if (on) state.shaken = true;
   state.shake = clamp(state.shake + (on ? dt / 0.6 : -dt / 1.2));
+  if (on !== state.shaking) {
+    state.shaking = on;
+    music.duck(on);
+    if (on) music.effect('lokk', { vol: 0.45, gap: 0.5 });
+  }
+  if (state.shut && !on && state.shake < 0.4) music.effect('plopp', { vol: 0.35 });
+  state.shut = state.shake > (state.shut ? 0.4 : 0.9);
   const { jerk, down } = gyro;
   const s = state.shake;
   lag.lerp(force.set(jerk.x, jerk.y, 0).multiplyScalar(on ? 0.014 : 0).clampLength(0, 0.3), 1 - Math.exp(-dt * 16));
@@ -482,7 +490,6 @@ function once(name, when, fn) {
   }
 }
 
-const TUNE = [64, 67, 71, 72, 71, 67, 69, 76];
 function update(dt) {
   state.t += dt;
   if (state.T >= 0) state.T += dt;
@@ -541,8 +548,6 @@ function update(dt) {
   renderer.shadowMap.needsUpdate ||= !state.shake || !state.odd;
   if (!state.shake || state.odd) pieces.forEach((p, i) => p.update(start[i], end[i], sway));
 
-  while (now >= 0 && state.cue < L.cues.length && head > L.cues[state.cue]) music.note(TUNE[state.cue++]);
-
   // Prikken over i-en er en macadamianøtt
   const iTime = state.dotAt;
   if (now >= 0 && iTime === undefined && head > L.cues[4] + 1.6) state.dotAt = now;
@@ -551,11 +556,11 @@ function update(dt) {
   dot.position.set(L.iAt[0] + 0.42, L.iAt[1] + 1.72, 0.2);
   dot.scale.setScalar(Math.max(0.001, 0.33 * pop));
   dot.rotation.set(0, (1 - clamp((now - (iTime ?? 0)) / 1.1)) ** 2 * 7 + Math.sin(t * 0.9) * 0.35 * live - 0.3, -0.1);
-  once('dot', iTime !== undefined, () => music.chord([76, 83], 0.07));
+  once('dot', iTime !== undefined, () => music.chime());
 
   once('hero', now >= T.hero && !calm, () => {
     state.hero = now;
-    music.chord([67, 71, 74, 79], 0.16, { vol: 0.14, len: 2.4 });
+    music.effect('silke', { vol: 0.12 });
   });
   shake(dt);
   if (now >= 0) setJar(now);
@@ -583,7 +588,7 @@ function update(dt) {
     lid.rotation.y = (1 - shut) * 2.5;
     lid.rotation.z *= 1 - shut;
   }
-  once('lid', now >= T.lid, () => music.chord([60, 64, 67, 71, 72, 76, 79, 84], 0.11, { vol: 0.18, len: 2.6 }));
+  once('lid', now >= T.lid, () => music.effect('plopp', { vol: 0.5 }));
   const want = Math.floor(clamp((now - T.lid - 0.3) / 1.8) * 34);
   while (state.spawned < want) {
     treats.spawn();
@@ -623,7 +628,8 @@ function open() {
   state.T = 0;
   music.start();
   pull.target = 0;
-  music.chord([72, 76, 79, 83, 84], 0.07, { vol: 0.14 });
+  music.play();
+  music.effect('silke', { vol: 0.35, wait: true });
   $('open').hidden = true;
   $('sound').hidden = false;
   if (calm) finish();
@@ -638,6 +644,7 @@ function replay() {
   Object.assign(state, { T: -1, t: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
   passed.fill(-1);
   treats.reset();
+  music.stop();
   gift.position.copy(BOXPOS);
   gift.rotation.set(0, 0, 0);
   gift.add(lid);
@@ -651,7 +658,7 @@ function replay() {
 
 function more() {
   for (let i = 0; i < 7; i++) treats.spawn();
-  music.chord([72 + [0, 4, 7][treats.next % 3], 84], 0.06, { vol: 0.14 });
+  music.chime();
 }
 
 const ray = new THREE.Raycaster();
@@ -728,7 +735,7 @@ const up = (e) => {
   if (state.T > T.end && Math.abs(hit.x) < 1.3 && hit.y > 0 && hit.y < 2.5) {
     if (!calm && !state.shake && state.T - state.hero > HERO) {
       state.hero = state.T;
-      music.chord([67, 71, 74, 79], 0.16, { vol: 0.12 });
+      music.effect('silke', { vol: 0.2 });
     }
     return;
   }
@@ -745,7 +752,7 @@ const up = (e) => {
   if (best < 0.7) {
     state.pulse.push({ s, t: state.t });
     if (state.pulse.length > 5) state.pulse.shift();
-    music.chord([76, 79, 83], 0.05, { vol: 0.12 });
+    music.chime(3);
   } else more();
 };
 canvas.addEventListener('pointerup', up);
@@ -859,9 +866,10 @@ function frame(ms) {
 update(0);
 setCamera(-1);
 document.body.classList.add('ready');
+music.load();
 if (DEV) {
   window.glad = {
-    state, open, gyro, update, renderer, camera, treats, rattle, gift, ease, writer, layout: () => L,
+    state, open, gyro, update, renderer, camera, treats, rattle, gift, ease, music, writer, layout: () => L,
     run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
     draw: () => renderer.render(scene, camera),
   };
