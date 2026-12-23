@@ -517,6 +517,15 @@ function update(dt) {
   spot.intensity = lerp(230, 0, day);
   scene.environmentIntensity = lerp(0.5, 1, day);
 
+  // Nettleserens egen kant følger bakgrunnen
+  const light = now > 1.2;
+  if (state.light !== light) {
+    state.light = light;
+    const color = light ? '#f3ede4' : '#14251d';
+    document.querySelector('meta[name=theme-color]').content = color;
+    document.body.style.backgroundColor = color;
+  }
+
   // Sløyfe og bånd rundt esken
   pull.w += (pull.target - pull.w) * (1 - Math.exp(-dt * 14));
   const undo = smooth(0, 0.75, now);
@@ -778,7 +787,10 @@ $('tilt').addEventListener('click', async () => {
   $('note').hidden = false;
   setTimeout(() => ($('note').hidden = true), 8000);
 });
-$('more').addEventListener('click', () => tips.showModal());
+$('more').addEventListener('click', () => {
+  tips.showModal();
+  tips.scrollTop = 0;
+});
 $('close').addEventListener('click', () => tips.close());
 tips.addEventListener('click', (e) => e.target === tips && tips.close());
 $('sound').addEventListener('click', () => {
