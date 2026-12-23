@@ -849,6 +849,10 @@ let quality = Math.min(devicePixelRatio || 1, 3);
 const floor = Math.min(quality, 1.75);
 // Mens telefonen ristes ser ingen forskjell på 2x og 3x, men det er under halvparten så mange piksler å tegne
 const rough = { on: false, q: Math.min(quality, 2), time: 0 };
+// Øverste og nederste punkt i det stående bildet, og høyden på en linje med hint i piksler
+const SKY = 11.75;
+const FEET = -0.35;
+const HINT = 48;
 function resize() {
   const w = innerWidth;
   const h = innerHeight;
@@ -864,6 +868,12 @@ function resize() {
       const ds = writer.length / (writer.rows - 1);
       for (let i = 0; i * ds <= head && i < writer.rows; i++) passed[i] = state.T - 3;
     }
+  }
+  if (!wide) {
+    // Glasset står over knappene også når det er et hint der, og bordet foran synes mellom dem
+    const room = h - document.querySelector('.bottom').getBoundingClientRect().top + HINT;
+    L.view.h = Math.max((SKY - FEET) / (1 - Math.min(0.3, room / h)), L.view.w / camera.aspect);
+    L.view.y = SKY - L.view.h / 2;
   }
   treats.top = L.view.y + L.view.h / 2 + 0.5;
   treats.half = Math.min(8, (fit(L.view) * Math.tan(THREE.MathUtils.degToRad(15)) * camera.aspect) * 0.93);
