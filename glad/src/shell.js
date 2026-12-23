@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { JAR } from './world.js';
 import { clamp, rng, smooth } from './util.js';
 
@@ -10,7 +11,7 @@ const HUSK = { radius: R, thick: THICK, inside: [1.15, 1.2, 1.2], edge: [1.35, 1
 
 // Et nøtteskall delt i ujevne biter som passer helt sammen til det sprekker.
 // Er skallet nesten like tykt som radien, blir det kiler av en hel nøtt.
-function shards(count, detail, { radius, thick, inside, edge } = HUSK) {
+export function shards(count, detail, { radius, thick, inside, edge } = HUSK) {
   const r = rng(21);
   const seeds = Array.from({ length: count }, (_, i) => {
     const y = 1 - ((i + 0.5) / count) * 2;
@@ -123,8 +124,9 @@ export function launch(b, dir, to, time, reach, g = 11) {
   b.fly = { from: b.p.clone(), to: to.clone(), dir: dir.clone().multiplyScalar(reach), time, up: (g / 2) * time - (b.p.y - to.y) / time, g, t: 0 };
 }
 
-export function fall(b, dt, half, jar, low) {
+export function fall(b, dt, half, jar, flat) {
   if (b.held) return; // inni glasset, flyttes derfra
+  const low = flat + (jar.heap?.ground(b.p.x, b.p.z) ?? 0);
   const { p, q, v, w, fly } = b;
   if (fly) {
     const t = (fly.t = Math.min(fly.time, fly.t + dt));
@@ -299,7 +301,7 @@ export class Splinters {
     for (const nut of this.nuts) {
       if (!nut) continue;
       for (const b of nut.bits) {
-        if (b.held || b.fly || b.p.y > 0.1) continue;
+        if (b.held || b.fly || b.p.y > 0.1 + this.jar.heap.ground(b.p.x, b.p.z)) continue;
         const k = power * (0.3 + Math.random() * 0.7);
         b.v.set((Math.random() - 0.5) * 1.4 * k, 2.4 * k, (Math.random() - 0.5) * k);
         b.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(12 * k);
@@ -342,6 +344,17 @@ export class Splinters {
 }
 
 const KERNEL = { radius: 0.66, thick: 0.63, inside: [1, 1, 1], edge: [1.07, 1.06, 1.04] };
+
+// En knust nøtt i ett stykke, til haugen på gulvet
+export function broken(husk) {
+  const g = mergeGeometries(shards(3, 1, husk ? HUSK : KERNEL).map(({ g: part, centre }) =>
+    part.clone().translate(centre.x * 1.7, centre.y * 0.6 - 0.25, centre.z * 1.7)));
+  if (husk) {
+    const c = g.attributes.color;
+    for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * 0.3, c.getY(i) * 0.12, c.getZ(i) * 0.045);
+  }
+  return g;
+}
 
 // Skallet fra nøttene som treffer bordet
 export const husks = (material, count, jarPos) => new Splinters(material, count, jarPos, shards(5, 5), { size: SMALL, low: 0.16 });
