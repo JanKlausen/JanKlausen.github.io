@@ -346,5 +346,5 @@ export function jar() {
   for (let i = 0; i < 90; i++) ribs.setMatrixAt(i, m.makeTranslation(Math.sin((i / 45) * Math.PI) * lidR, lidH / 2, Math.cos((i / 45) * Math.PI) * lidR));
   lid.add(cap, ribs);
   lid.position.y = h - 0.02;
-  return { body, lid, glass, lidY: h - 0.02 };
+  return { body, butter, lid, glass, lidY: h - 0.02 };
 }

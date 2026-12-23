@@ -3,10 +3,10 @@ import { JAR, halfNut, lacquer, shellTexture } from './world.js';
 import { rng } from './util.js';
 
 const G = 11;
-const KINDS = [
+export const KINDS = [
   { geo: () => new THREE.SphereGeometry(0.88, 44, 28), map: shellTexture, lean: -0.5, spin: 3, sit: 1, colors: ['#ffffff', '#e8d6c6', '#fff1dd'] },
   { geo: halfNut, lean: -0.75, spin: 0.35, sit: 0.8, paint: true, colors: ['#ffffff'] },
-  { geo: () => new THREE.SphereGeometry(0.66, 36, 24).scale(1, 0.93, 1), lean: 0, spin: 1, sit: 0.72, colors: ['#f3e2bf', '#ead2a4', '#f7ead0'] },
+  { geo: () => new THREE.SphereGeometry(0.66, 36, 24).scale(1, 0.93, 1), lean: 0, spin: 1, sit: 0.72, size: 0.66, colors: ['#f3e2bf', '#ead2a4', '#f7ead0'] },
   { geo: () => new THREE.SphereGeometry(0.88, 44, 28), map: shellTexture, lean: 0.4, spin: 3, sit: 1, colors: ['#f0ddcb', '#ffffff'] },
 ];
 
@@ -62,6 +62,19 @@ export class Treats {
     h.yaw = (r() - 0.5) * 2.4;
     h.age = 0;
     h.rest = 0;
+  }
+
+  // Et dunk i bordet får nøttene til å hoppe
+  kick(power) {
+    for (const h of this.items) {
+      if (h.p.y > h.r * 1.5) continue;
+      const k = power * (0.4 + Math.random() * 0.6);
+      h.rest = 0;
+      h.v.y += 2.6 * k;
+      h.v.x += (Math.random() - 0.5) * 1.6 * k;
+      h.v.z += (Math.random() - 0.5) * 1.2 * k;
+      h.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(9 * k);
+    }
   }
 
   step(dt) {

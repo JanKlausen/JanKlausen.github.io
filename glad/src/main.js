@@ -3,6 +3,7 @@ import { word } from './letters.js';
 import { Ribbon } from './ribbon.js';
 import { Gyro } from './gyro.js';
 import { Treats } from './treats.js';
+import { Rattle } from './rattle.js';
 import { MusicBox } from './sound.js';
 import { COLOR, JAR, backdrop, jar, lacquer, letters, place, satin, shellTexture, studio } from './world.js';
 import { clamp, elastic, hermite, lerp, outBack, smooth } from './util.js';
@@ -59,7 +60,7 @@ const gift = new THREE.Group();
 gift.position.copy(BOXPOS);
 gift.scale.setScalar(JAR.scale);
 scene.add(gift);
-const { body, lid, glass, lidY } = jar();
+const { body, butter, lid, glass, lidY } = jar();
 glass.envMap = scene.environment;
 gift.add(body, lid);
 // Her ligger lokket når det er tatt av, så det ikke følger med når glasset snurrer
@@ -176,6 +177,9 @@ scene.add(dot);
 
 const treats = new Treats(92, BOXPOS);
 scene.add(treats.group);
+const rattle = new Rattle(treats.meshes, (power) => music.clack(power));
+rattle.group.visible = false;
+body.add(rattle.group);
 
 let L; // gjeldende oppsett
 function layout(wide) {
@@ -288,9 +292,10 @@ function layout(wide) {
 }
 
 /* ---------- Tilstand ---------- */
+const tips = $('tips');
 const music = new MusicBox();
 const gyro = new Gyro();
-const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1 };
+const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0 };
 const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
@@ -365,8 +370,9 @@ function setCamera(dt) {
   // Telefonen virker som et vindu: vipp den, og du ser scenen fra en annen side
   const tilt = calm && !state.wantsTilt ? 0 : 1;
   const auto = gyro.active ? 0.35 : 1;
-  const yaw = look.x * 0.22 + look.ox - gyro.x * 0.42 * tilt + Math.sin(state.t * 0.4) * 0.13 * live * auto;
-  const pitch = clamp(look.y * 0.08 + look.oy - gyro.y * 0.24 * tilt + Math.sin(state.t * 0.23) * 0.015 * live, -0.12, 0.4);
+  const hold = 1 - 0.75 * smooth(0, 1, state.shake);
+  const yaw = look.x * 0.22 + look.ox - gyro.x * 0.42 * tilt * hold + Math.sin(state.t * 0.4) * 0.13 * live * auto;
+  const pitch = clamp(look.y * 0.08 + look.oy - gyro.y * 0.24 * tilt * hold + Math.sin(state.t * 0.23) * 0.015 * live, -0.12, 0.4);
   const r = cam.p.clone().sub(cam.q);
   r.applyAxisAngle(V(1, 0, 0), -pitch).applyAxisAngle(V(0, 1, 0), yaw);
   camera.position.copy(cam.q).add(r);
@@ -381,7 +387,8 @@ const eye = V(0, 0, 0);
 function setJar(now) {
   const h = now - state.hero;
   const on = state.hero >= 0 && h < HERO;
-  const p = on ? smooth(0, 1.6, h) * (1 - smooth(3.5, HERO, h)) : 0;
+  const r = smooth(0, 1, state.shake);
+  const p = Math.max(r, on ? smooth(0, 1.6, h) * (1 - smooth(3.5, HERO, h)) : 0);
   const w = Math.max(3 / camera.aspect, 4.6) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   // Følg kameraet nesten helt, så glasset blir midt i bildet også når telefonen vippes
   eye.copy(cam.p).lerp(camera.position, 0.85);
@@ -394,9 +401,42 @@ function setJar(now) {
   if (on && h < 1.8) a = hermite(h, 0, 1.8, 0, back - 0.25, 1.5, 0.3);
   else if (on && h < 3.4) a = back - 0.25 + ((h - 1.8) / 1.6) * 0.5;
   else if (on) a = hermite(h, 3.4, HERO, back + 0.25, Math.PI * 4, 0.3, 0);
-  gift.rotation.set(0.1 * p, a, 0);
-  const home = now >= T.lid ? table : gift;
+  // Når det ristes, vises den klare siden av glasset, og det henger litt etter hånden
+  gift.position.addScaledVector(lag, r);
+  gift.rotation.set(0.1 * p, a + 1.15 * r, -lag.x * 0.5 * r);
+  const home = now >= T.lid && !state.shake ? table : gift;
   if (lid.parent !== home) home.add(lid);
+}
+
+// Ristes telefonen, skrus lokket på, smøret blir til hele nøtter igjen, og de skrangler til det er stille
+const lag = V(0, 0, 0);
+const force = V(0, 0, 0);
+const turned = new THREE.Quaternion();
+function shake(dt) {
+  const ready = state.T > T.end && state.T - state.hero > HERO && !tips.open && (!calm || state.wantsTilt);
+  state.still = ready && gyro.energy > (state.shake ? 0.25 : 1.5) ? 0 : state.still + dt;
+  const on = ready && state.still < 1.5;
+  if (on) state.shaken = true;
+  state.shake = clamp(state.shake + (on ? dt / 0.6 : -dt / 1.2));
+  const { jerk, down } = gyro;
+  const s = state.shake;
+  lag.lerp(force.set(jerk.x, jerk.y, 0).multiplyScalar(on ? 0.014 : 0).clampLength(0, 0.3), 1 - Math.exp(-dt * 16));
+  rattle.group.visible = s > 0;
+  const level = 1 - smooth(0.2, 0.95, s);
+  butter.visible = level > 0.01;
+  butter.scale.y = Math.max(0.01, level);
+  butter.position.y = 0.07 * (1 - level);
+  if (!s) return;
+  // Tyngden følger telefonen til siden, men dybden holdes utenfor så nøttene ikke hoper seg opp bak
+  force.set(down.x, down.y > 0.4 ? down.y : -Math.hypot(down.y, down.z), 0).multiplyScalar(11);
+  if (on) force.add(tmp.set(jerk.x, jerk.y, jerk.z).multiplyScalar(5).clampLength(0, 130));
+  rattle.update(dt, force.applyQuaternion(turned.copy(gift.quaternion).invert()));
+  state.bump -= dt;
+  const hard = Math.hypot(jerk.x, jerk.y, jerk.z);
+  if (on && hard > 11 && state.bump < 0) {
+    state.bump = 0.22;
+    treats.kick(clamp(hard / 25, 0.4, 1));
+  }
 }
 
 const col = new THREE.Color();
@@ -512,13 +552,25 @@ function update(dt) {
     state.hero = now;
     music.chord([67, 71, 74, 79], 0.16, { vol: 0.14, len: 2.4 });
   });
+  shake(dt);
   if (now >= 0) setJar(now);
+  // Tipset om risting vises bare hvis telefonen faktisk melder fra om bevegelse
+  const tell = now > T.end + 1.5 && now < T.end + 11 && gyro.canShake && !state.shaken && !tips.open && (!calm || state.wantsTilt);
+  if ($('hint').hidden === tell) $('hint').hidden = !tell;
 
   // Lokket spretter av og nøttene drysser
   const o = clamp((now - T.lid) / 1.15);
   const e = 1 - (1 - o) ** 2;
   lid.position.set(lerp(0, 1.42, e), lidY + Math.sin(o * Math.PI) * 1.3 + lerp(0, 0.86 - lidY, o * o), lerp(0, -0.1, e));
   lid.rotation.set(0, smooth(T.lid - 1, T.lid, now) * -2.5 * (1 - e), -1.27 * e);
+  // På glasset igjen mens det ristes
+  const shut = smooth(0, 0.45, state.shake);
+  if (shut) {
+    lid.position.lerp(tmp.set(0, lidY, 0), shut);
+    lid.position.y += Math.sin(shut * Math.PI) * 0.7;
+    lid.rotation.y = (1 - shut) * 2.5;
+    lid.rotation.z *= 1 - shut;
+  }
   once('lid', now >= T.lid, () => music.chord([60, 64, 67, 71, 72, 76, 79, 84], 0.11, { vol: 0.18, len: 2.6 }));
   const want = Math.floor(clamp((now - T.lid - 0.3) / 1.8) * 34);
   while (state.spawned < want) {
@@ -571,7 +623,7 @@ function finish() {
 }
 
 function replay() {
-  Object.assign(state, { T: -1, t: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, dotAt: undefined, cut0: undefined, cut1: undefined });
+  Object.assign(state, { T: -1, t: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
   passed.fill(-1);
   treats.reset();
   gift.position.copy(BOXPOS);
@@ -662,7 +714,7 @@ const up = (e) => {
   // Trykk på glasset, og det kommer frem igjen
   aim(e, 2.2);
   if (state.T > T.end && Math.abs(hit.x) < 1.3 && hit.y > 0 && hit.y < 2.5) {
-    if (!calm && state.T - state.hero > HERO) {
+    if (!calm && !state.shake && state.T - state.hero > HERO) {
       state.hero = state.T;
       music.chord([67, 71, 74, 79], 0.16, { vol: 0.12 });
     }
@@ -707,7 +759,6 @@ $('tilt').addEventListener('click', async () => {
   $('note').hidden = false;
   setTimeout(() => ($('note').hidden = true), 8000);
 });
-const tips = $('tips');
 $('more').addEventListener('click', () => tips.showModal());
 $('close').addEventListener('click', () => tips.close());
 tips.addEventListener('click', (e) => e.target === tips && tips.close());
@@ -778,7 +829,7 @@ setCamera(-1);
 document.body.classList.add('ready');
 if (DEV) {
   window.glad = {
-    state, open, gyro, update, renderer, camera, treats, writer, layout: () => L,
+    state, open, gyro, update, renderer, camera, treats, rattle, gift, writer, layout: () => L,
     run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
     draw: () => renderer.render(scene, camera),
   };
