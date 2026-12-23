@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { JAR, halfNut, lacquer, shellTexture } from './world.js';
-import { chunks, husks } from './shell.js';
+import { chunks, halves, husks } from './shell.js';
 import { rng } from './util.js';
 
 const G = 11;
@@ -16,7 +16,7 @@ const NONE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 // Macadamianøtter som drysser ned og blir liggende rundt glasset. De med skall sprekker når de treffer bordet.
 export class Treats {
-  constructor(max, origin, extra) {
+  constructor(max, origin, inside) {
     this.max = max;
     this.o = origin;
     this.rand = rng(11);
@@ -36,15 +36,17 @@ export class Treats {
       return m;
     });
     // Kjernene som kommer frem når skallet ryker, med samme plass i rekken som nøtta
-    this.bare = new THREE.InstancedMesh(new THREE.SphereGeometry(BARE.size, 28, 18).scale(1, 0.93, 1), this.meshes[2].material, max);
+    this.bare = new THREE.InstancedMesh(new THREE.SphereGeometry(BARE.size, 28, 18).scale(1, 0.93, 1), this.meshes[2].material, max / 2);
     this.bare.castShadow = this.bare.receiveShadow = true;
     this.bare.frustumCulled = false;
-    for (let i = 0; i < max; i++) this.bare.setColorAt(i, new THREE.Color(BARE.colors[(i >> 1) % BARE.colors.length]));
+    for (let i = 0; i < max / 2; i++) this.bare.setColorAt(i, new THREE.Color(BARE.colors[i % BARE.colors.length]));
     this.bare.count = 0;
-    // Plassene etter max er til nøttene inni glasset
-    this.husks = husks(this.meshes[0].material, max + extra, origin);
-    this.chunks = chunks(this.meshes[2].material, max + extra, origin);
-    this.group.add(this.bare, this.husks.group, this.chunks.group);
+    this.husks = husks(this.meshes[0].material, max, origin);
+    this.chunks = chunks(this.meshes[2].material, max, origin);
+    // Til nøttene inni glasset
+    this.jar = halves(this.meshes[0].material, this.meshes[2].material, inside, origin);
+    this.splinters = [this.husks, this.chunks, this.jar.husks, this.jar.chunks];
+    this.group.add(this.bare, ...this.splinters.map((s) => s.group));
     this.items = [];
     this.next = 0;
     this.half = 5;
@@ -63,8 +65,7 @@ export class Treats {
     this.next = 0;
     for (const m of this.meshes) m.count = 0;
     this.bare.count = 0;
-    this.husks.reset();
-    this.chunks.reset();
+    for (const s of this.splinters) s.reset();
   }
 
   spawn() {
@@ -89,10 +90,10 @@ export class Treats {
   }
 
   // Hele nøtta går i stykker. slot er plassen til bitene, h er hvor nøtta er og size størrelsen.
-  mash(slot, kind, h, size, power) {
+  mash(slot, kind, h, size, power, into = this) {
     const n = KINDS.indexOf(kind);
-    const bits = kind === BARE || h.cracked ? [] : this.husks.burst(slot, h, size, this.tint.set(kind.colors[0]), power);
-    return bits.concat(this.chunks.burst(slot, h, size, this.tint.set(BARE.colors[(slot + n) % BARE.colors.length]), power));
+    const bits = kind === BARE || h.cracked ? [] : into.husks.burst(slot, h, size, this.tint.set(kind.colors[0]), power);
+    return bits.concat(into.chunks.burst(slot, h, size, this.tint.set(BARE.colors[(slot + n) % BARE.colors.length]), power));
   }
 
   // Trykkbølgen når glasset sprenges knuser nøttene på bordet
@@ -118,8 +119,7 @@ export class Treats {
 
   // Et dunk i bordet får nøttene til å hoppe
   kick(power) {
-    this.husks.kick(power);
-    this.chunks.kick(power);
+    for (const s of this.splinters) s.kick(power);
     for (const h of this.items) {
       if (h.crushed || h.p.y > h.r * 1.5) continue;
       const k = power * (0.4 + Math.random() * 0.6);
@@ -133,8 +133,7 @@ export class Treats {
 
   step(dt) {
     const { items, o, half } = this;
-    this.husks.step(dt, half);
-    this.chunks.step(dt, half);
+    for (const s of this.splinters) s.step(dt, half);
     for (const h of items) {
       if (h.crushed) continue;
       h.age += dt;
@@ -214,19 +213,29 @@ export class Treats {
 
   draw() {
     const n = this.meshes.length;
+    const used = this.meshes.map(() => 0);
+    let bare = 0;
     this.items.forEach((h, i) => {
       const s = h.r * 1.15 * Math.min(1, 0.3 + h.age * 4);
       this.m.compose(h.p, h.q, this.S.set(s, s, s));
-      this.bare.setMatrixAt(i, h.cracked && !h.crushed ? this.m : NONE);
-      this.meshes[i % n].setMatrixAt(Math.floor(i / n), h.cracked || h.crushed ? NONE : this.m);
+      const k = i % n;
+      const at = Math.floor(i / n);
+      const whole = !h.cracked && !h.crushed;
+      this.meshes[k].setMatrixAt(at, whole ? this.m : NONE);
+      if (whole) used[k] = at + 1;
+      if (KINDS[k].map !== shellTexture) return;
+      // To av fire slag har skall, så kjernene får annenhver plass
+      const slot = at * 2 + (k ? 1 : 0);
+      const seen = h.cracked && !h.crushed;
+      this.bare.setMatrixAt(slot, seen ? this.m : NONE);
+      if (seen) bare = Math.max(bare, slot + 1);
     });
     this.meshes.forEach((m, k) => {
-      m.count = Math.ceil((this.items.length - k) / n);
+      m.count = used[k];
       m.instanceMatrix.needsUpdate = true;
     });
-    this.bare.count = this.items.length;
+    this.bare.count = bare;
     this.bare.instanceMatrix.needsUpdate = true;
-    this.husks.draw();
-    this.chunks.draw();
+    for (const s of this.splinters) s.draw();
   }
 }

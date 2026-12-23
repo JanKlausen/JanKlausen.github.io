@@ -170,6 +170,16 @@ export class Smash {
     this.crack(0);
   }
 
+  // Tegner alt som ellers er skjult en gang mens siden lastes, så telefonen ikke må stoppe opp for det senere
+  warm(draw) {
+    const parts = this.treats.splinters.flatMap((s) => s.parts.map((p) => p.mesh));
+    this.group.visible = this.lines.mesh.visible = true;
+    for (const m of parts) m.count = 1;
+    draw();
+    for (const m of parts) m.count = 0;
+    this.reset();
+  }
+
   // Hvor langt sprekkene har nådd, fra 0 til 1
   crack(k) {
     const { mesh, reach } = this.lines;
@@ -233,6 +243,7 @@ export class Smash {
     // Bitene av nøttene i glasset spres
     while (rattle.left) rattle.crush();
     rattle.follow();
+    rattle.shade(true);
     for (const { bits } of rattle.items) {
       const to = this.spot().clone();
       for (const b of bits) {

@@ -4,7 +4,6 @@ import { KINDS } from './treats.js';
 import { clamp, lerp, rng } from './util.js';
 
 export const N = 40;
-const NONE = new THREE.Matrix4().makeScale(0, 0, 0);
 const FLOOR = 0.07;
 const TOP = JAR.h - 0.03;
 
@@ -55,47 +54,42 @@ export class Rattle {
   whole() {
     this.items.forEach((h, i) => {
       if (h.bits) {
-        this.treats.husks.clear(this.treats.max + i);
-        this.treats.chunks.clear(this.treats.max + i);
+        this.treats.jar.husks.clear(i);
+        this.treats.jar.chunks.clear(i);
       }
       h.bits = null;
     });
     this.left = N;
     this.all = [...this.items];
-    this.cell = 0.42;
+    this.shade(false);
   }
 
-  // Knuser den nøtta som slår hardest akkurat nå. Bitene blir i glasset til det ryker.
+  // Knuser neste nøtt, bakfra i rekken så de knuste ikke tegnes. Bitene blir i glasset til det ryker.
   crush() {
-    let best = -1;
-    let top = -1;
-    this.items.forEach((h, i) => {
-      if (!h.bits && h.v.lengthSq() > top) [best, top] = [i, h.v.lengthSq()];
-    });
-    if (best < 0) return null;
-    const h = this.items[best];
+    const i = this.left - 1;
+    const h = this.items[i];
     const { gift, treats } = this;
     gift.updateMatrixWorld();
     const p = gift.localToWorld(h.p.clone());
     const q = gift.quaternion.clone().multiply(h.q);
-    h.bits = treats.mash(treats.max + best, KINDS[best % KINDS.length], { p, q, v: h.v }, this.size(best) * gift.scale.x, 1);
+    h.bits = treats.mash(i, KINDS[i % KINDS.length], { p, q, v: h.v }, this.size(i) * gift.scale.x, 1, treats.jar);
     const back = gift.quaternion.clone().invert();
-    const crumbs = h.bits.length - 3;
-    h.bits.forEach((bit, k) => {
+    for (const bit of h.bits) {
       bit.held = true;
-      const husk = h.bits.length > 7 && k < 5;
       const v = bit.v.clone().applyQuaternion(back).multiplyScalar(0.5).add(h.v);
-      this.all.push({
-        bit, p: gift.worldToLocal(bit.p.clone()), q: back.clone().multiply(bit.q), v, w: bit.w.clone(), r: h.r * (k >= crumbs ? 0.14 : husk ? 0.34 : 0.42), crumb: k >= crumbs,
-      });
-    });
+      this.all.push({ bit, p: gift.worldToLocal(bit.p.clone()), q: back.clone().multiply(bit.q), v, w: bit.w.clone(), r: h.r * 0.52 });
+    }
     this.all.splice(this.all.indexOf(h), 1);
     this.left--;
-    if (!this.left) this.cell = 0.18;
     return h;
   }
 
-  // Bitene tegnes sammen med dem på bordet, så de må følge glasset. Kalles når glasset har fått plassen sin.
+  shade(on) {
+    this.treats.jar.husks.shade(on);
+    this.treats.jar.chunks.shade(on);
+  }
+
+  // Bitene ligger ikke i glassets gruppe, så de må følge det. Kalles når glasset har fått plassen sin.
   follow() {
     if (this.left === N) return;
     const { gift, treats } = this;
@@ -105,31 +99,7 @@ export class Rattle {
       gift.localToWorld(h.bit.p.copy(h.p));
       h.bit.q.copy(gift.quaternion).multiply(h.q);
     }
-    treats.husks.moved = treats.chunks.moved = true;
-  }
-
-  // Alle par som er nær nok til å støte sammen, funnet med et rutenett
-  pairs(hit) {
-    const { all, cell } = this;
-    const at = (v) => Math.floor(v / cell) + 8;
-    const grid = (this.grid ??= new Map());
-    grid.clear();
-    for (const h of all) {
-      if (h.crumb) continue;
-      const [x, y, z] = [at(h.p.x), at(h.p.y), at(h.p.z)];
-      for (let i = -1; i < 2; i++) {
-        for (let j = -1; j < 2; j++) {
-          for (let k = -1; k < 2; k++) {
-            const list = grid.get((x + i) * 1024 + (y + j) * 32 + z + k);
-            if (list) for (const o of list) hit(o, h);
-          }
-        }
-      }
-      const key = x * 1024 + y * 32 + z;
-      const own = grid.get(key);
-      if (own) own.push(h);
-      else grid.set(key, [h]);
-    }
+    treats.jar.husks.moved = treats.jar.chunks.moved = true;
   }
 
   // Støt mot glass, bunn eller lokk. n peker innover.
@@ -148,6 +118,8 @@ export class Rattle {
   touch = (a, b) => {
     const { n } = this;
     const R = a.r + b.r;
+    const dy = b.p.y - a.p.y;
+    if (dy > R || dy < -R) return;
     n.subVectors(b.p, a.p);
     const d2 = n.lengthSq();
     if (d2 >= R * R || d2 < 1e-8) return;
@@ -176,7 +148,7 @@ export class Rattle {
         h.v.addScaledVector(f, k).multiplyScalar(0.998).clampLength(0, 13);
         h.p.addScaledVector(h.v, k);
       }
-      this.pairs(this.touch);
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) this.touch(all[i], all[j]);
       for (const h of all) {
         const up = h.p.y + h.r - TOP;
         if (up > 0) { n.set(0, -1, 0); this.wall(h, up); }
@@ -211,10 +183,13 @@ export class Rattle {
 
   draw() {
     const k = this.meshes.length;
-    this.items.forEach((h, i) => {
+    this.items.slice(0, this.left).forEach((h, i) => {
       const s = this.size(i);
-      this.meshes[i % k].setMatrixAt(Math.floor(i / k), h.bits ? NONE : this.m.compose(h.p, h.q, this.S.set(s, s, s)));
+      this.meshes[i % k].setMatrixAt(Math.floor(i / k), this.m.compose(h.p, h.q, this.S.set(s, s, s)));
     });
-    for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
+    this.meshes.forEach((m, j) => {
+      m.count = Math.max(0, Math.ceil((this.left - j) / k));
+      m.instanceMatrix.needsUpdate = true;
+    });
   }
 }

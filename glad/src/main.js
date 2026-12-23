@@ -311,7 +311,7 @@ const tips = $('tips');
 const music = new Sound();
 const smash = new Smash({ scene, gift, body, lid, tags, treats, rattle, jarPos: BOXPOS, env: scene.environment, sound: music });
 const gyro = new Gyro();
-const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, rage: 0, shaking: false, entered: false, enter: Infinity };
+const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, beat: 0, rage: 0, shaking: false, entered: false, enter: Infinity };
 const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
@@ -433,10 +433,10 @@ function setJar(now) {
 
 // Ristes telefonen, skrus lokket på, smøret blir til hele nøtter igjen, og de skrangler til det er stille
 // Sekunder med risting: når nøttene knuses, når teksten kommer, hver sprekk i glasset, og når det ryker
-const CRUSH = [1.8, 5.2];
-const TELL = 5.6;
-const CRACKS = [7.4, 9, 10.3];
-const SMASH = 11.5;
+const CRUSH = [1.1, 3.1];
+const TELL = 3.4;
+const CRACKS = [4.4, 5.4, 6.2];
+const SMASH = 6.9;
 const lag = V(0, 0, 0);
 const force = V(0, 0, 0);
 const turned = new THREE.Quaternion();
@@ -603,10 +603,11 @@ function update(dt) {
     end[i] = a;
     start[i + 1] = lerp(a, b, smooth(0, 0.8, now - at));
   });
-  // Skriften svaier så rolig at annenhver bilderute holder mens glasset ristes. Skyggene tas i de andre.
-  state.odd = !state.odd;
-  renderer.shadowMap.needsUpdate ||= !state.shake || !state.odd;
-  if (!state.shake || state.odd) pieces.forEach((p, i) => p.update(start[i], end[i], sway));
+  // Skriften svaier så rolig at det holder med ett av de tre båndene per bilderute mens glasset ristes.
+  // Skyggene tas i den fjerde.
+  state.beat = (state.beat + 1) % 4;
+  renderer.shadowMap.needsUpdate ||= !state.shake || state.beat === 3;
+  pieces.forEach((p, i) => (!state.shake || state.beat === i) && p.update(start[i], end[i], sway));
 
   // Prikken over i-en er en macadamianøtt
   const iTime = state.dotAt;
@@ -893,8 +894,8 @@ $('sound').addEventListener('click', () => {
 // Full skjermoppløsning, opp til 3x. Går bare ned hvis det faktisk gir jevnere bevegelse.
 let quality = Math.min(devicePixelRatio || 1, 3);
 const floor = Math.min(quality, 1.75);
-// Mens telefonen ristes ser ingen forskjell på 2x og 3x, men det er under halvparten så mange piksler å tegne
-const rough = { on: false, q: Math.min(quality, 2), time: 0 };
+// Mens telefonen ristes ser ingen forskjell på 1.5x og 3x, men det er en fjerdedel så mange piksler å tegne
+const rough = { on: false, q: Math.min(quality, 1.5) };
 // Øverste og nederste punkt i det stående bildet, og høyden på en linje med hint i piksler
 const SKY = 11.75;
 const FEET = -0.35;
@@ -929,20 +930,14 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-function ease(dt) {
+function ease() {
   const on = state.shake > 0 || (smash.done && smash.age < 3);
   if (on !== rough.on) {
     rough.on = on;
-    rough.time = 0;
     renderer.setPixelRatio(on ? Math.min(rough.q, quality) : quality);
     pace.avg = 16;
     pace.next = last + 1500;
     pace.before = null;
-  }
-  rough.time += dt;
-  if (on && rough.time > 0.6 && pace.avg > 20 && rough.q > 1.5) {
-    rough.q = 1.5;
-    renderer.setPixelRatio(Math.min(rough.q, quality));
   }
 }
 
@@ -972,7 +967,7 @@ function frame(ms) {
   adapt(ms);
   last = ms;
   update(dt);
-  ease(dt);
+  ease();
   renderer.render(scene, camera);
 }
 
@@ -980,6 +975,12 @@ update(0);
 setCamera(-1);
 // Gjør klart alt som dukker opp senere, så det ikke hakker når skallet ryker
 renderer.compile(scene, camera);
+smash.warm(() => {
+  rattle.group.visible = true;
+  renderer.shadowMap.needsUpdate = true;
+  renderer.render(scene, camera);
+  rattle.group.visible = false;
+});
 document.body.classList.add('ready');
 music.load();
 if (DEV) {

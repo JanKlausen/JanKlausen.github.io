@@ -264,6 +264,11 @@ export class Splinters {
     this.moved = this.changed = true;
   }
 
+  // Biter inni glasset kaster ikke skygge
+  shade(on) {
+    for (const { mesh } of this.parts) mesh.castShadow = on;
+  }
+
   clear(slot) {
     if (!this.nuts[slot]) return;
     this.nuts[slot] = null;
@@ -336,16 +341,28 @@ export class Splinters {
   }
 }
 
+const KERNEL = { radius: 0.66, thick: 0.63, inside: [1, 1, 1], edge: [1.07, 1.06, 1.04] };
+
 // Skallet fra nøttene som treffer bordet
 export const husks = (material, count, jarPos) => new Splinters(material, count, jarPos, shards(5, 5), { size: SMALL, low: 0.16 });
 
 // Selve nøttene når de knuses: fire kiler og litt smuler
 export function chunks(material, count, jarPos) {
-  const parts = shards(4, 4, { radius: 0.66, thick: 0.63, inside: [1, 1, 1], edge: [1.07, 1.06, 1.04] });
-  for (const [x, y, z, size] of [[0.3, 0.2, 0.25, 0.15], [-0.25, -0.2, 0.3, 0.11], [0.05, 0.3, -0.3, 0.09]]) {
+  const parts = shards(4, 4, KERNEL);
+  for (const [x, y, z, size] of [[0.3, 0.2, 0.25, 0.15], [-0.25, -0.2, 0.3, 0.11]]) {
     const g = new THREE.IcosahedronGeometry(size, 0).scale(1, 0.7, 1.2);
     g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count * 3).fill(1.05), 3));
     parts.push({ g, centre: new THREE.Vector3(x, y, z) });
   }
   return new Splinters(material, count, jarPos, parts, { low: 0.17 });
+}
+
+// Nøttene i glasset regnes ut og tegnes hele tiden mens telefonen ristes, så de går bare i halve skall
+// og halve kjerner, med enklere overflate
+export function halves(husk, kernel, count, jarPos) {
+  const plain = (m) => Object.assign(m.clone(), { clearcoat: 0 });
+  return {
+    husks: new Splinters(plain(husk), count, jarPos, shards(2, 4), { size: SMALL, low: 0.3 }),
+    chunks: new Splinters(plain(kernel), count, jarPos, shards(2, 4, KERNEL), { low: 0.25 }),
+  };
 }
