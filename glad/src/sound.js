@@ -12,6 +12,7 @@ const CLIPS = {
   plopp: [[7.27, 0.5]],
   silke: [[7.83, 1.0]],
   vibra: [[8.89, 2.2], [11.15, 2.2], [13.41, 2.2], [15.67, 2.2], [17.93, 2.2], [20.19, 2.2]],
+  sprekk: [[22.45, 0.6]],
 };
 const TICK = 0.1; // et lite klikk i starten av filen viser om nettleseren forskyver lyden
 
