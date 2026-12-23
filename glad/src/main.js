@@ -298,7 +298,7 @@ function layout(wide) {
 const tips = $('tips');
 const music = new Sound();
 const gyro = new Gyro();
-const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, shaking: false };
+const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, shaking: false, entered: false, enter: Infinity };
 const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
@@ -469,7 +469,7 @@ function setLetters() {
       return;
     }
     // Inn fra gulvet når siden åpnes, og opp på plass når sløyfen går opp
-    const inn = calm ? 1 : clamp((state.t - 0.25 - i * 0.045) / 0.9);
+    const inn = calm ? 1 : clamp((state.t - state.enter - 0.25 - i * 0.045) / 0.9);
     const k = clamp((t - 0.25 - i * 0.035) / 1.35);
     const e = k * k * (3 - 2 * k);
     const s = lerp(a.size, b.size, e) * (inn <= 0 ? 0.001 : outBack(inn));
@@ -514,7 +514,7 @@ function update(dt) {
   glass.envMapIntensity = lerp(0.45, 0.16, day);
   glass.specularIntensity = lerp(1, 0.6, day);
   sun.intensity = lerp(0.75, 2.1, day);
-  spot.intensity = lerp(230, 0, day);
+  spot.intensity = lerp(lerp(150, 230, calm ? 1 : smooth(0, 1.2, t - state.enter)), 0, day);
   scene.environmentIntensity = lerp(0.5, 1, day);
 
   // Nettleserens egen kant følger bakgrunnen
@@ -577,7 +577,7 @@ function update(dt) {
   const tell = now > T.end + 1.5 && now < T.end + 11 && gyro.canShake && !state.shaken && !tips.open && (!calm || state.wantsTilt);
   // Svaret kommer når nøttene faller til ro
   const calmDown = state.shaken && state.still > 0.25 && state.still < 7.5 && !tips.open;
-  const say = calmDown ? 'Nøttene er allerede ferdig ristet, ta det med ro.' : tell ? 'Prøv å riste telefonen.' : '';
+  const say = calmDown ? 'Jeg ristet nøttene før jeg lagde smør av de, ta det med ro.' : tell ? 'Prøv å riste telefonen.' : '';
   if (state.said !== say) {
     state.said = say;
     if (say) $('hint').textContent = say;
@@ -618,18 +618,23 @@ function update(dt) {
 }
 
 /* ---------- Styring ---------- */
-// Lyd og gyro kan bare slås på fra et trykk. På iPhone kommer det et spørsmål
-// om bevegelse, og da venter animasjonen til det er besvart.
+// iPhone slår bare på lyd og gyro fra et rent trykk, ikke fra et drag. Derfor starter siden med ett
+// trykk hvor som helst. Da kommer musikken, og teksten faller på plass.
 let asking = false;
-async function begin() {
-  if (asking) return;
+async function enter() {
+  if (asking || state.entered) return;
   music.start();
   if (gyro.mustAsk && !calm) {
     asking = true;
     await gyro.ask();
     asking = false;
+    music.start(); // spørsmålet kan ha satt lyden på pause
   }
-  open();
+  state.entered = true;
+  state.enter = state.t;
+  $('open').textContent = 'Dra i sløyfen';
+  $('sound').hidden = false;
+  music.wait();
 }
 
 function open() {
@@ -650,10 +655,11 @@ function finish() {
 }
 
 function replay() {
-  Object.assign(state, { T: -1, t: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
+  Object.assign(state, { T: -1, t: 0, enter: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
   passed.fill(-1);
   treats.reset();
   music.stop();
+  music.wait();
   gift.position.copy(BOXPOS);
   gift.rotation.set(0, 0, 0);
   gift.add(lid);
@@ -689,7 +695,7 @@ function nearGift(e) {
 
 canvas.addEventListener('pointerdown', (e) => {
   Object.assign(drag, { on: true, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0 });
-  drag.bow = state.T < 0 && nearGift(e);
+  drag.bow = state.T < 0 && state.entered && nearGift(e);
   if (drag.bow) drag.from = bow.worldToLocal(aim(e, 2.2).clone());
   canvas.setPointerCapture(e.pointerId);
 });
@@ -718,7 +724,7 @@ canvas.addEventListener('pointermove', (e) => {
       const { x, y, z } = bow.worldToLocal(hit).sub(drag.from).clampLength(0, 2);
       Object.assign(pull, { x, y, z });
     }
-    if (pull.amount >= 1 && !(gyro.mustAsk && !calm)) {
+    if (pull.amount >= 1) {
       drag.bow = false;
       open();
     }
@@ -731,9 +737,7 @@ const up = (e) => {
   if (!drag.on) return;
   drag.on = false;
   if (state.T < 0 && drag.bow && e.type === 'pointerup' && (pull.amount >= 1 || drag.moved <= 10)) {
-    // Safari godtar berøring først ved touchend
-    if (e.pointerType === 'touch') drag.release = true;
-    else begin();
+    open();
     return;
   }
   pull.target = 0;
@@ -766,17 +770,16 @@ const up = (e) => {
 };
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
-canvas.addEventListener('touchend', () => {
-  if (drag.release) begin();
-  else if (state.T >= 0) music.start();
-  drag.release = false;
+canvas.addEventListener('click', () => {
+  if (state.entered) music.start();
+  else enter();
 });
 canvas.addEventListener('pointerleave', () => {
   hover.tw = 0;
   look.tx = look.ty = 0;
 });
 
-$('open').addEventListener('click', begin);
+$('open').addEventListener('click', () => (state.entered ? open() : enter()));
 $('again').addEventListener('click', replay);
 // Et ekte trykk på en knapp godtas alltid som svar på når vi får spørre
 $('tilt').addEventListener('click', async () => {

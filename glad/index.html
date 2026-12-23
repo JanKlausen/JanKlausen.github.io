@@ -44,7 +44,9 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
 .bottom button:active{background:#e6e1d9}
 #after{display:contents}
 #after button,#tilt{animation:in .5s backwards}
-#open{margin:0 auto;padding:0 28px}
+#open{flex:0 1 auto;margin:0 auto;padding:0 28px}
+#open:not([hidden])~#sound:not([hidden]){margin-right:auto}
+#open:has(~#sound:not([hidden])){margin-right:0}
 #more,#tilt{flex:1;padding:0 12px}
 #more{background:#111;color:#fff}
 #more:active{background:#3a3a3a}
@@ -86,7 +88,7 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
   <p id="note" role="status" hidden>Telefonen har sagt nei til bevegelse for denne siden. Lukk fanen og skann koden på nytt for å få spørsmålet igjen.</p>
   <p id="hint" role="status" hidden>Prøv å riste telefonen.</p>
   <div class="bottom">
-    <button id="open" type="button">Dra i sløyfen</button>
+    <button id="open" type="button">Trykk for å begynne</button>
     <button id="tilt" type="button" aria-label="Slå på bevegelse" hidden>
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="2" transform="rotate(14 12 12)"/><path d="M3 9c-.8 2-.8 4 0 6M21 9c.8 2 .8 4 0 6"/></svg>
       <span>Slå på bevegelse</span>
@@ -124,6 +126,6 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
 </dialog>
 <noscript><style>.message span{opacity:1}canvas,.controls{display:none}</style></noscript>
 <script>addEventListener('error',function(e){if((e.target===window||e.target.tagName==='SCRIPT')&&!document.body.classList.contains('ready'))document.body.classList.add('fallback')},true)</script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
