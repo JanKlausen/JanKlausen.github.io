@@ -577,7 +577,7 @@ function update(dt) {
   const tell = now > T.end + 1.5 && now < T.end + 11 && gyro.canShake && !state.shaken && !tips.open && (!calm || state.wantsTilt);
   // Svaret kommer når nøttene faller til ro
   const calmDown = state.shaken && state.still > 0.25 && state.still < 7.5 && !tips.open;
-  const say = calmDown ? 'Jeg ristet nøttene før jeg lagde smør av de, ta det med ro.' : tell ? 'Prøv å riste telefonen.' : '';
+  const say = calmDown ? 'Jeg ristet nøttene før jeg lagde smør av dem, ta det med ro.' : tell ? 'Prøv å riste telefonen.' : '';
   if (state.said !== say) {
     state.said = say;
     if (say) $('hint').textContent = say;
