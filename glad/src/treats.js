@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { JAR, halfNut, lacquer, shellTexture } from './world.js';
-import { Splinters } from './shell.js';
+import { chunks, husks } from './shell.js';
 import { rng } from './util.js';
 
 const G = 11;
@@ -16,7 +16,7 @@ const NONE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 // Macadamianøtter som drysser ned og blir liggende rundt glasset. De med skall sprekker når de treffer bordet.
 export class Treats {
-  constructor(max, origin) {
+  constructor(max, origin, extra) {
     this.max = max;
     this.o = origin;
     this.rand = rng(11);
@@ -41,8 +41,10 @@ export class Treats {
     this.bare.frustumCulled = false;
     for (let i = 0; i < max; i++) this.bare.setColorAt(i, new THREE.Color(BARE.colors[(i >> 1) % BARE.colors.length]));
     this.bare.count = 0;
-    this.splinters = new Splinters(this.meshes[0].material, max, origin);
-    this.group.add(this.bare, this.splinters.group);
+    // Plassene etter max er til nøttene inni glasset
+    this.husks = husks(this.meshes[0].material, max + extra, origin);
+    this.chunks = chunks(this.meshes[2].material, max + extra, origin);
+    this.group.add(this.bare, this.husks.group, this.chunks.group);
     this.items = [];
     this.next = 0;
     this.half = 5;
@@ -61,7 +63,8 @@ export class Treats {
     this.next = 0;
     for (const m of this.meshes) m.count = 0;
     this.bare.count = 0;
-    this.splinters.reset();
+    this.husks.reset();
+    this.chunks.reset();
   }
 
   spawn() {
@@ -71,8 +74,9 @@ export class Treats {
     Object.assign(h, KINDS[kind]);
     h.i = this.next;
     h.shell = KINDS[kind].map === shellTexture;
-    h.cracked = false;
-    this.splinters.clear(h.i);
+    h.cracked = h.crushed = false;
+    this.husks.clear(h.i);
+    this.chunks.clear(h.i);
     this.next = (this.next + 1) % this.max;
     h.r = (0.18 + r() * 0.06) * this.scale;
     h.p.set((r() * 2 - 1) * this.half * 0.85, this.top + r() * 3, -0.4 + r() * 4);
@@ -84,11 +88,26 @@ export class Treats {
     h.rest = 0;
   }
 
+  // Hele nøtta går i stykker. slot er plassen til bitene, h er hvor nøtta er og size størrelsen.
+  mash(slot, kind, h, size, power) {
+    const n = KINDS.indexOf(kind);
+    const bits = kind === BARE || h.cracked ? [] : this.husks.burst(slot, h, size, this.tint.set(kind.colors[0]), power);
+    return bits.concat(this.chunks.burst(slot, h, size, this.tint.set(BARE.colors[(slot + n) % BARE.colors.length]), power));
+  }
+
+  // Trykkbølgen når glasset sprenges knuser nøttene på bordet
+  crush(h) {
+    if (h.crushed) return;
+    this.mash(h.i, KINDS[h.i % KINDS.length], h, h.r * 1.15, 0.7);
+    h.crushed = true;
+    this.crackle?.(0.5, h.p.x);
+  }
+
   // Skallet ryker og kjernen spretter videre
   crack(h, power) {
     const n = this.meshes.length;
     this.meshes[h.i % n].getColorAt(Math.floor(h.i / n), this.tint);
-    this.splinters.burst(h.i, h, h.r * 1.15, this.tint, power);
+    this.husks.burst(h.i, h, h.r * 1.15, this.tint, power);
     h.shell = false;
     h.cracked = true;
     h.sit = BARE.sit;
@@ -99,9 +118,10 @@ export class Treats {
 
   // Et dunk i bordet får nøttene til å hoppe
   kick(power) {
-    this.splinters.kick(power);
+    this.husks.kick(power);
+    this.chunks.kick(power);
     for (const h of this.items) {
-      if (h.p.y > h.r * 1.5) continue;
+      if (h.crushed || h.p.y > h.r * 1.5) continue;
       const k = power * (0.4 + Math.random() * 0.6);
       h.rest = 0;
       h.v.y += 2.6 * k;
@@ -113,8 +133,10 @@ export class Treats {
 
   step(dt) {
     const { items, o, half } = this;
-    this.splinters.step(dt, half);
+    this.husks.step(dt, half);
+    this.chunks.step(dt, half);
     for (const h of items) {
+      if (h.crushed) continue;
       h.age += dt;
       if (h.rest > 0.6) continue;
       h.v.y -= G * dt;
@@ -136,7 +158,7 @@ export class Treats {
       const dz = h.p.z - o.z;
       const d = Math.hypot(dx, dz) || 0.001;
       const e = JAR.r * JAR.scale + h.r;
-      if (d < e && h.p.y < JAR.h * JAR.scale + 0.35 + h.r) {
+      if (!o.gone && d < e && h.p.y < JAR.h * JAR.scale + 0.35 + h.r) {
         const n = (h.v.x * dx + h.v.z * dz) / d;
         const k = Math.max(0.6, Math.abs(n) * 0.5) - n;
         h.v.x += (dx / d) * k;
@@ -165,9 +187,10 @@ export class Treats {
     // Tingene skyver hverandre unna
     for (let i = 0; i < items.length; i++) {
       const a = items[i];
+      if (a.crushed) continue;
       for (let j = i + 1; j < items.length; j++) {
         const b = items[j];
-        if (a.rest > 0.6 && b.rest > 0.6) continue;
+        if (b.crushed || (a.rest > 0.6 && b.rest > 0.6)) continue;
         const R = (a.r + b.r) * 0.92;
         const dx = b.p.x - a.p.x;
         const dy = b.p.y - a.p.y;
@@ -194,8 +217,8 @@ export class Treats {
     this.items.forEach((h, i) => {
       const s = h.r * 1.15 * Math.min(1, 0.3 + h.age * 4);
       this.m.compose(h.p, h.q, this.S.set(s, s, s));
-      this.bare.setMatrixAt(i, h.cracked ? this.m : NONE);
-      this.meshes[i % n].setMatrixAt(Math.floor(i / n), h.cracked ? NONE : this.m);
+      this.bare.setMatrixAt(i, h.cracked && !h.crushed ? this.m : NONE);
+      this.meshes[i % n].setMatrixAt(Math.floor(i / n), h.cracked || h.crushed ? NONE : this.m);
     });
     this.meshes.forEach((m, k) => {
       m.count = Math.ceil((this.items.length - k) / n);
@@ -203,6 +226,7 @@ export class Treats {
     });
     this.bare.count = this.items.length;
     this.bare.instanceMatrix.needsUpdate = true;
-    this.splinters.draw();
+    this.husks.draw();
+    this.chunks.draw();
   }
 }

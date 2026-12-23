@@ -6,8 +6,11 @@ const R = 0.95;
 const THICK = 0.13;
 const UP = new THREE.Vector3(0, 1, 0);
 
-// Et nøtteskall delt i ujevne biter som passer helt sammen til det sprekker
-function shards(count, detail) {
+const HUSK = { radius: R, thick: THICK, inside: [1.15, 1.2, 1.2], edge: [1.35, 1.4, 1.35] };
+
+// Et nøtteskall delt i ujevne biter som passer helt sammen til det sprekker.
+// Er skallet nesten like tykt som radien, blir det kiler av en hel nøtt.
+function shards(count, detail, { radius, thick, inside, edge } = HUSK) {
   const r = rng(21);
   const seeds = Array.from({ length: count }, (_, i) => {
     const y = 1 - ((i + 0.5) / count) * 2;
@@ -59,7 +62,7 @@ function shards(count, detail) {
     const col = [];
     const centre = new THREE.Vector3();
     tris.forEach((t) => t.forEach((v) => centre.add(v)));
-    centre.normalize().multiplyScalar(R - THICK / 2);
+    centre.normalize().multiplyScalar(radius - thick / 2);
     const put = (v, rad, n, u, c) => {
       pos.push(v.x * rad - centre.x, v.y * rad - centre.y, v.z * rad - centre.z);
       nor.push(n.x, n.y, n.z);
@@ -68,13 +71,12 @@ function shards(count, detail) {
     };
     const edges = new Map();
     const plain = [0.75, 0.9];
-    const inside = [1.15, 1.2, 1.2];
     for (const t of tris) {
       // Samme kart som på den hele kula
       const us = t.map((v) => [(Math.atan2(v.z, -v.x) / (Math.PI * 2) + 1) % 1, 1 - Math.acos(clamp(v.y, -1, 1)) / Math.PI]);
       if (Math.max(...us.map((u) => u[0])) - Math.min(...us.map((u) => u[0])) > 0.5) us.forEach((u) => u[0] < 0.5 && (u[0] += 1));
-      t.forEach((v, i) => put(v, R, v, us[i], [1, 1, 1]));
-      [2, 1, 0].forEach((i) => put(t[i], R - THICK, t[i].clone().negate(), plain, inside));
+      t.forEach((v, i) => put(v, radius, v, us[i], [1, 1, 1]));
+      [2, 1, 0].forEach((i) => put(t[i], radius - thick, t[i].clone().negate(), plain, inside));
       for (let i = 0; i < 3; i++) {
         const a = t[i];
         const b = t[(i + 1) % 3];
@@ -85,8 +87,8 @@ function shards(count, detail) {
     }
     for (const [a, b] of edges.values()) {
       const n = b.clone().sub(a).cross(a).normalize();
-      const q = [[a, R], [a, R - THICK], [b, R], [b, R], [a, R - THICK], [b, R - THICK]];
-      for (const [v, rad] of q) put(v, rad, n, plain, [1.35, 1.4, 1.35]);
+      const q = [[a, radius], [a, radius - thick], [b, radius], [b, radius], [a, radius - thick], [b, radius - thick]];
+      for (const [v, rad] of q) put(v, rad, n, plain, edge);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -108,7 +110,7 @@ const dq = new THREE.Quaternion();
 const tmp = new THREE.Vector3();
 
 // En bit har plass p, dreining q, fart v, spinn w og retning ut fra nøtta n.
-function fling(b, r) {
+export function fling(b, r) {
   b.w.set(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(26);
   // Blir liggende som små skåler eller hvelv
   b.flat.setFromUnitVectors(b.n, tmp.set((r() - 0.5) * 0.5, r() > 0.45 ? -1 : 1, (r() - 0.5) * 0.5).normalize());
@@ -116,8 +118,30 @@ function fling(b, r) {
   b.rest = 0;
 }
 
-function fall(b, dt, half, jar, low) {
-  const { p, q, v, w } = b;
+// Fra glasset sprenges til biten når bordet: først rett ut, så i en bue til et bestemt sted
+export function launch(b, dir, to, time, reach, g = 11) {
+  b.fly = { from: b.p.clone(), to: to.clone(), dir: dir.clone().multiplyScalar(reach), time, up: (g / 2) * time - (b.p.y - to.y) / time, g, t: 0 };
+}
+
+export function fall(b, dt, half, jar, low) {
+  const { p, q, v, w, fly } = b;
+  if (fly) {
+    const t = (fly.t = Math.min(fly.time, fly.t + dt));
+    const k = t / fly.time;
+    p.lerpVectors(fly.from, fly.to, k);
+    p.y = fly.from.y + fly.up * t - (fly.g / 2) * t * t;
+    p.addScaledVector(fly.dir, (1 - Math.exp(-9 * t)) * (1 - smooth(0.45, 1, k)));
+    p.y = Math.max(low, p.y);
+    const spin = w.length();
+    if (spin > 0.01) q.premultiply(dq.setFromAxisAngle(tmp.copy(w).divideScalar(spin), spin * dt));
+    if (k < 1) return;
+    b.fly = null;
+    b.land?.();
+    v.subVectors(fly.to, fly.from).multiplyScalar(0.25 / fly.time);
+    v.y = 1 + (fly.g / 11) * 0.8;
+    w.multiplyScalar(0.5);
+    return;
+  }
   const e = JAR.r * JAR.scale + 0.16;
   v.y -= 11 * dt;
   v.multiplyScalar(1 - 0.5 * dt); // tynt skall bremses litt av lufta
@@ -132,7 +156,7 @@ function fall(b, dt, half, jar, low) {
   const dx = p.x - jar.x;
   const dz = p.z - jar.z;
   const d = Math.hypot(dx, dz) || 0.001;
-  if (d < e && p.y < JAR.h * JAR.scale + 0.4) {
+  if (!jar.gone && d < e && p.y < JAR.h * JAR.scale + 0.4) {
     p.x = jar.x + (dx / d) * e;
     p.z = jar.z + (dz / d) * e;
     v.x += (dx / d) * 0.6;
@@ -208,22 +232,23 @@ export class Shell {
   }
 }
 
-const PARTS = 5;
 const SMALL = 0.88 / R; // nøttene på bordet har radius 0.88 i modellen
 
-// Skallbitene fra nøttene som treffer bordet. Alle nøtter sprekker i de samme fem bitene, dreid ulikt.
+// Biter av mange nøtter på en gang. Alle nøtter går i de samme bitene, dreid ulikt.
 export class Splinters {
-  constructor(material, count, jarPos) {
+  constructor(material, count, jarPos, parts, { size = 1, low }) {
     const mat = shellMaterial(material);
     this.jar = jarPos;
+    this.size = size;
+    this.low = low;
     this.rand = rng(33);
     this.group = new THREE.Group();
-    this.white = new THREE.Color('#fff');
-    this.parts = shards(PARTS, 5).map(({ g, centre }) => {
+    const white = new THREE.Color('#fff');
+    this.parts = parts.map(({ g, centre }) => {
       const mesh = new THREE.InstancedMesh(g, mat, count);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;
-      for (let i = 0; i < count; i++) mesh.setColorAt(i, this.white);
+      for (let i = 0; i < count; i++) mesh.setColorAt(i, white);
       this.group.add(mesh);
       return { mesh, centre, n: centre.clone().normalize() };
     });
@@ -235,42 +260,40 @@ export class Splinters {
 
   reset() {
     this.nuts.fill(null);
-    this.moved = true;
+    this.moved = this.changed = true;
   }
 
   clear(slot) {
+    if (!this.nuts[slot]) return;
     this.nuts[slot] = null;
-    this.moved = true;
+    this.moved = this.changed = true;
   }
 
   // power fra 0 til 1 er hvor hardt nøtta traff
   burst(slot, { p, q, v }, size, color, power) {
     const r = this.rand;
-    const s = size * SMALL;
-    this.nuts[slot] = {
-      s,
-      bits: this.parts.map(({ mesh, centre, n }) => {
-        mesh.setColorAt(slot, color);
-        mesh.instanceColor.needsUpdate = true;
-        const b = {
-          n, p: centre.clone().multiplyScalar(s).applyQuaternion(q).add(p), q: q.clone(), v: new THREE.Vector3(), w: new THREE.Vector3(), flat: new THREE.Quaternion(), rest: 0,
-        };
-        b.v.copy(n).applyQuaternion(q).multiplyScalar((1.1 + r() * 1.3) * (0.5 + power));
-        b.v.y = Math.abs(b.v.y) * 0.6 + (0.9 + r() * 1.6) * (0.5 + power);
-        b.v.x += v.x * 0.5;
-        b.v.z += v.z * 0.5;
-        fling(b, r);
-        return b;
-      }),
-    };
-    this.moved = true;
+    const s = size * this.size;
+    const bits = this.parts.map(({ centre, n }) => {
+      const b = {
+        n, p: centre.clone().multiplyScalar(s).applyQuaternion(q).add(p), q: q.clone(), v: new THREE.Vector3(), w: new THREE.Vector3(), flat: new THREE.Quaternion(), rest: 0,
+      };
+      b.v.copy(n).applyQuaternion(q).multiplyScalar((1.1 + r() * 1.3) * (0.5 + power));
+      b.v.y = Math.abs(b.v.y) * 0.6 + (0.9 + r() * 1.6) * (0.5 + power);
+      b.v.x += v.x * 0.5;
+      b.v.z += v.z * 0.5;
+      fling(b, r);
+      return b;
+    });
+    this.nuts[slot] = { s, bits, color: color.clone() };
+    this.moved = this.changed = true;
+    return bits;
   }
 
   kick(power) {
     for (const nut of this.nuts) {
       if (!nut) continue;
       for (const b of nut.bits) {
-        if (b.p.y > 0.1) continue;
+        if (b.fly || b.p.y > 0.1) continue;
         const k = power * (0.3 + Math.random() * 0.7);
         b.v.set((Math.random() - 0.5) * 1.4 * k, 2.4 * k, (Math.random() - 0.5) * k);
         b.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(12 * k);
@@ -284,7 +307,7 @@ export class Splinters {
       if (!nut) continue;
       for (const b of nut.bits) {
         if (b.rest > 0.8) continue;
-        fall(b, dt, half, this.jar, nut.s * 0.16);
+        fall(b, dt, half, this.jar, nut.s * this.low);
         this.moved = true;
       }
     }
@@ -293,18 +316,35 @@ export class Splinters {
   draw() {
     if (!this.moved) return;
     this.moved = false;
-    let last = 0;
-    this.nuts.forEach((nut, i) => {
-      if (nut) last = i + 1;
+    let n = 0;
+    for (const nut of this.nuts) {
+      if (!nut) continue;
       this.parts.forEach(({ mesh }, k) => {
-        const b = nut?.bits[k];
-        if (b) mesh.setMatrixAt(i, this.m.compose(b.p, b.q, this.S.setScalar(nut.s)));
-        else mesh.setMatrixAt(i, this.m.makeScale(0, 0, 0));
+        const b = nut.bits[k];
+        mesh.setMatrixAt(n, this.m.compose(b.p, b.q, this.S.setScalar(nut.s)));
+        if (this.changed) mesh.setColorAt(n, nut.color);
       });
-    });
-    for (const { mesh } of this.parts) {
-      mesh.count = last;
-      mesh.instanceMatrix.needsUpdate = true;
+      n++;
     }
+    for (const { mesh } of this.parts) {
+      mesh.count = n;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (this.changed) mesh.instanceColor.needsUpdate = true;
+    }
+    this.changed = false;
   }
+}
+
+// Skallet fra nøttene som treffer bordet
+export const husks = (material, count, jarPos) => new Splinters(material, count, jarPos, shards(5, 5), { size: SMALL, low: 0.16 });
+
+// Selve nøttene når de knuses: fire kiler og litt smuler
+export function chunks(material, count, jarPos) {
+  const parts = shards(4, 4, { radius: 0.66, thick: 0.63, inside: [1, 1, 1], edge: [1.07, 1.06, 1.04] });
+  for (const [x, y, z, size] of [[0.3, 0.2, 0.25, 0.15], [-0.25, -0.2, 0.3, 0.11], [0.05, 0.3, -0.3, 0.09]]) {
+    const g = new THREE.IcosahedronGeometry(size, 0).scale(1, 0.7, 1.2);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count * 3).fill(1.05), 3));
+    parts.push({ g, centre: new THREE.Vector3(x, y, z) });
+  }
+  return new Splinters(material, count, jarPos, parts, { low: 0.17 });
 }
