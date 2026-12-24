@@ -159,10 +159,7 @@ function shapeBow(loop, tail, pull, time) {
       V(side * 0.84 + breathe, -1.06, 0.0),
       V(side * 1.02 + breathe, -1.28, 0.06),
     ];
-    if (side > 0 && pull.w > 0) {
-      // Enden følger fingeren
-      p.forEach((v, i) => v.addScaledVector(tmp.set(pull.x, pull.y, pull.z), pull.w * (i / 6) ** 1.3));
-    }
+    if (side > 0) p.forEach((v, i) => v.addScaledVector(pull, (i / 6) ** 1.3)); // enden følger fingeren
     r.setCurve(new THREE.CatmullRomCurve3(p, false, 'centripetal'), (u, t, w) =>
       w.set(1, 0.5 * side, -side * 0.35).addScaledVector(t, -tmp.set(1, 0.5 * side, -side * 0.35).dot(t)).normalize(),
     );
@@ -351,7 +348,8 @@ const smash = new Smash({ scene, gift, body, lid, tags, treats, rattle, jarPos: 
 const gyro = new Gyro();
 const lift = { x: 0, v: 0 }; // hvor langt frem glasset er mens det ristes
 const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, beat: 0, rage: 0, shaking: false, wet: 0, loose: 0, rate: 0, rock: 9, nod: 9, entered: false, enter: Infinity };
-const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
+// Draget i sløyfen: hvor enden er og skal, i sløyfens mål, og hvor mye av løkkene som er trukket ut
+const pull = { at: V(0, 0, 0), to: V(0, 0, 0), out: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
 
@@ -664,6 +662,15 @@ function handy() {
   return nut?.p.clone().setY(nut.p.y + nut.r * 0.4);
 }
 const GRIP = V(0.64, 1.1, 0.94).add(BOXPOS);
+// Hånden drar i den høyre enden av sløyfen, og fingeren holder like innenfor kanten
+const TUG = V(0.04, -0.74, 0.1);
+function tug(k) {
+  pull.to.copy(TUG).multiplyScalar(k);
+  pull.amount = 0.5 * k;
+  const { P, rows } = tails[1].r;
+  const i = Math.round(rows * 0.88) * 3;
+  return bow.localToWorld(V(P[i], P[i + 1], P[i + 2]));
+}
 const hand = new Hand($('hand'), camera, {
   nuts: { find: handy, touch: () => treats.hop(nut, 1.4) },
   ...(!calm && { glass: { find: () => GRIP, touch: () => (state.nod = 0) } }),
@@ -712,9 +719,10 @@ function update(dt) {
   }
 
   // Sløyfe og bånd rundt esken
-  pull.w += (pull.target - pull.w) * (1 - Math.exp(-dt * 14));
+  pull.at.lerp(pull.to, 1 - Math.exp(-dt * (drag.bow ? 40 : 14)));
+  pull.out += (pull.amount - pull.out) * (1 - Math.exp(-dt * 14));
   const undo = smooth(0, 0.75, now);
-  shapeBow((1 - pull.w * pull.amount * 0.45) * (1 - undo), now < 0 ? 1 : 1 - smooth(0, 0.45, now), pull, t);
+  shapeBow((1 - pull.out * 0.45) * (1 - undo), now < 0 ? 1 : 1 - smooth(0, 0.45, now), pull.at, t);
   const wrap = 1 - smooth(0.2, 1.5, now);
   for (const b of bands) b.update(0, b.length * wrap);
 
@@ -831,7 +839,8 @@ function update(dt) {
   }
   state.nod += dt;
   const busy = now <= T.end || now - state.hero <= HERO || lift.x > 0 || state.loose < 1 || smash.done || tips.open || drag.on;
-  hand.step(dt, busy, say || state.stir);
+  if (now < 0) hand.pull(dt, state.entered && !drag.on, tug);
+  else hand.step(dt, busy, say || state.stir);
 }
 
 /* ---------- Styring ---------- */
@@ -849,16 +858,24 @@ async function enter() {
   }
   state.entered = true;
   state.enter = state.t;
-  $('open').textContent = 'Dra i sløyfen';
+  // Knappen er borte for øyet, men skjermlesere trenger noe å trykke på
+  $('open').ariaLabel = 'Dra i sløyfen';
+  document.body.classList.add('entered');
   $('sound').hidden = false;
   music.wait();
+}
+
+// Slipper taket i sløyfen
+function slack() {
+  pull.to.set(0, 0, 0);
+  pull.amount = 0;
 }
 
 function open() {
   if (state.T >= 0) return;
   state.T = 0;
   music.start();
-  pull.target = 0;
+  slack();
   music.play();
   music.effect('silke', { vol: 0.35, wait: true });
   $('open').hidden = true;
@@ -886,7 +903,9 @@ function replay() {
   gift.rotation.set(0, 0, 0);
   table.add(lid);
   Object.assign(lift, { x: 0, v: 0 });
-  pull.target = pull.w = 0;
+  slack();
+  pull.at.copy(pull.to);
+  pull.out = 0;
   look.ox = look.oy = 0;
   $('after').hidden = true;
   $('open').hidden = false;
@@ -913,13 +932,17 @@ function aim(e, z = 0) {
 const drag = { on: false, x: 0, y: 0, moved: 0 };
 function nearGift(e) {
   aim(e, 1.8);
-  return Math.abs(hit.x) < 2 && hit.y > 0 && hit.y < 3.1;
+  return Math.abs(hit.x) < 2 && hit.y > -0.8 && hit.y < 3.1;
 }
 
 canvas.addEventListener('pointerdown', (e) => {
   Object.assign(drag, { on: true, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0 });
   drag.bow = state.T < 0 && state.entered && nearGift(e);
-  if (drag.bow) drag.from = bow.worldToLocal(aim(e, 2.2).clone());
+  if (drag.bow) {
+    // Slapp hånden nettopp taket, fortsetter fingeren der enden er
+    pull.to.copy(pull.at);
+    drag.from = bow.worldToLocal(aim(e, 2.2).clone()).sub(pull.at);
+  }
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -942,11 +965,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (drag.bow && state.T < 0) {
     const far = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) / Math.min(innerWidth, innerHeight);
     pull.amount = clamp(far / 0.24);
-    pull.target = clamp(far * 14);
-    if (aim(e, 2.2)) {
-      const { x, y, z } = bow.worldToLocal(hit).sub(drag.from).clampLength(0, 2);
-      Object.assign(pull, { x, y, z });
-    }
+    if (aim(e, 2.2)) pull.to.copy(bow.worldToLocal(hit)).sub(drag.from).clampLength(0, 2);
     if (pull.amount >= 1) {
       drag.bow = false;
       open();
@@ -959,11 +978,11 @@ canvas.addEventListener('pointermove', (e) => {
 const up = (e) => {
   if (!drag.on) return;
   drag.on = false;
-  if (state.T < 0 && drag.bow && e.type === 'pointerup' && (pull.amount >= 1 || drag.moved <= 10)) {
+  if (state.T < 0 && drag.bow && e.type === 'pointerup' && (pull.amount > 0.4 || drag.moved <= 10)) {
     open();
     return;
   }
-  pull.target = 0;
+  slack();
   if (e.type === 'pointercancel' || drag.moved > 10) return;
   if (state.T < T.done) return;
   // Trykk på glasset, og det kommer frem igjen
@@ -1147,7 +1166,7 @@ Promise.race([fonts.ready, new Promise((done) => setTimeout(done, 1500))]).then(
 }).catch((e) => setTimeout(() => { throw e; })); // så siden faller tilbake til ren tekst
 if (DEV) {
   window.glad = {
-    state, open, gyro, update, renderer, camera, treats, shell, smash, T, rattle, gift, ease, music, writer, hand, layout: () => L,
+    state, open, gyro, update, renderer, camera, treats, shell, smash, T, rattle, gift, ease, music, writer, hand, bow, pull, layout: () => L,
     run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
     draw: () => renderer.render(scene, camera),
   };
