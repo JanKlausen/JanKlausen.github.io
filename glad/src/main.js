@@ -7,6 +7,7 @@ import { Shell } from './shell.js';
 import { N, Rattle } from './rattle.js';
 import { Smash } from './smash.js';
 import { Sound } from './sound.js';
+import { Hand } from './hand.js';
 import { Contact } from './contact.js';
 import { COLOR, JAR, backdrop, fonts, jar, lacquer, letters, place, satin, solid, shellTexture, studio } from './world.js';
 import { clamp, elastic, glide, hermite, lerp, outBack, smooth } from './util.js';
@@ -349,7 +350,7 @@ const music = new Sound();
 const smash = new Smash({ scene, gift, body, lid, tags, treats, rattle, jarPos: BOXPOS, env: scene.environment, sound: music });
 const gyro = new Gyro();
 const lift = { x: 0, v: 0 }; // hvor langt frem glasset er mens det ristes
-const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, beat: 0, rage: 0, shaking: false, wet: 0, loose: 0, rate: 0, rock: 9, entered: false, enter: Infinity };
+const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, beat: 0, rage: 0, shaking: false, wet: 0, loose: 0, rate: 0, rock: 9, nod: 9, entered: false, enter: Infinity };
 const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
@@ -470,7 +471,9 @@ function setJar(now) {
   else if (on) a = hermite(h, 3.4, HERO, back + 0.25, Math.PI * 4, 0.3, 0);
   // Når det ristes, vises den klare siden av glasset, og det henger litt etter hånden
   gift.position.addScaledVector(lag, r);
-  gift.rotation.set(0.1 * p, a + 1.15 * r, -lag.x * 0.5 * r);
+  // Et lite rykk når pekehånden trykker på det
+  const nod = 0.12 * Math.exp(-4.5 * state.nod) * Math.sin(9 * state.nod);
+  gift.rotation.set(0.1 * p, a + 1.15 * r + nod, -lag.x * 0.5 * r);
 }
 
 // Lokket: skrus løs, går i en bue over kanten og blir stående på skrå mot bordet.
@@ -641,6 +644,31 @@ function setLetters() {
   });
 }
 
+// Pekehånden: først en nøtt, så glasset. Nøtta ligger i forkant ved siden av glasset, og aldri bak knappene.
+let nut = null;
+function handy() {
+  const box = document.querySelector('.bottom').getBoundingClientRect();
+  let low = Infinity;
+  nut = null;
+  for (const h of treats.items) {
+    const { x, z } = h.p;
+    if (h.crushed || Math.abs(x) < 1.5) continue; // et trykk så nær glasset treffer glasset
+    const s = hand.screen(h.p);
+    if (s.x > box.left - 30 && s.x < box.right + 16 && s.y > box.top - 32) continue;
+    let cost = Math.abs(Math.abs(x) - 1.9) + Math.abs(z - 2.6) * 0.5;
+    if (x > 0) cost += 0.5; // der står lokket
+    if (h.paint) cost += 0.6; // en hel kjerne er tydeligere enn en halv nøtt
+    if (treats.items.some(({ p }) => p.z > z && p.z - z < 0.9 && Math.abs(p.x - x) < h.r)) cost += 1; // skjult av en annen
+    if (cost < low) [low, nut] = [cost, h];
+  }
+  return nut?.p.clone().setY(nut.p.y + nut.r * 0.4);
+}
+const GRIP = V(0.64, 1.1, 0.94).add(BOXPOS);
+const hand = new Hand($('hand'), camera, {
+  nuts: { find: handy, touch: () => treats.hop(nut, 1.4) },
+  ...(!calm && { glass: { find: () => GRIP, touch: () => (state.nod = 0) } }),
+}, calm);
+
 function once(name, when, fn) {
   if (!state.fired[name] && when) {
     state.fired[name] = true;
@@ -761,8 +789,8 @@ function update(dt) {
   shake(dt);
   if (now >= 0) setJar(now);
   if (!smash.done) rattle.follow();
-  // Tipset om risting vises bare hvis telefonen faktisk melder fra om bevegelse
-  const tell = now > T.end + 1.5 && now < T.end + 11 && gyro.canShake && !state.shaken && !tips.open && (!calm || state.wantsTilt);
+  // Tipset om risting vises bare hvis telefonen faktisk melder fra om bevegelse, og viker for pekehånden
+  const tell = now > T.end + 1.5 && now < T.end + 7 && gyro.canShake && !state.shaken && !tips.open && (!calm || state.wantsTilt);
   // Svaret kommer når nøttene faller til ro, eller når de er knust og det fortsatt ristes
   const calmDown = !smash.done && state.shaken && (state.rage > TELL || state.still > 0.25) && state.still < 7.5 && !tips.open;
   const gone = smash.done && smash.age > 2.2 && smash.age < 11 && !tips.open;
@@ -801,6 +829,9 @@ function update(dt) {
     camera.position.x += Math.sin(t * 83) * jolt;
     camera.position.y += Math.sin(t * 71 + 1) * jolt;
   }
+  state.nod += dt;
+  const busy = now <= T.end || now - state.hero <= HERO || lift.x > 0 || state.loose < 1 || smash.done || tips.open || drag.on;
+  hand.step(dt, busy, say || state.stir);
 }
 
 /* ---------- Styring ---------- */
@@ -841,13 +872,14 @@ function finish() {
 }
 
 function replay() {
-  Object.assign(state, { T: -1, t: 0, enter: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, rage: 0, still: 9, loose: 0, rate: 0, rock: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
+  Object.assign(state, { T: -1, t: 0, enter: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, rage: 0, still: 9, loose: 0, rate: 0, rock: 9, nod: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
   passed.fill(-1);
   state.wet = 0;
   treats.reset();
   shell.reset();
   smash.reset();
   rattle.whole();
+  hand.reset();
   music.stop();
   music.wait();
   gift.position.copy(BOXPOS);
@@ -939,6 +971,7 @@ const up = (e) => {
   if (!smash.done && state.T > T.end && Math.abs(hit.x) < 1.3 && hit.y > 0 && hit.y < 2.5) {
     if (!calm && !state.shake && state.loose === 1 && state.T - state.hero > HERO) {
       state.hero = state.T;
+      hand.known.add('glass');
       music.effect('silke', { vol: 0.2 });
     }
     return;
@@ -957,8 +990,13 @@ const up = (e) => {
     state.pulse.push({ s, t: state.t });
     if (state.pulse.length > 5) state.pulse.shift();
     music.chime(3);
-  } else more();
+  } else {
+    hand.known.add('nuts');
+    treats.poke(ray.ray);
+    more();
+  }
 };
+addEventListener('pointerdown', () => hand.leave(), true);
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('click', () => {
@@ -1109,7 +1147,7 @@ Promise.race([fonts.ready, new Promise((done) => setTimeout(done, 1500))]).then(
 }).catch((e) => setTimeout(() => { throw e; })); // så siden faller tilbake til ren tekst
 if (DEV) {
   window.glad = {
-    state, open, gyro, update, renderer, camera, treats, shell, smash, T, rattle, gift, ease, music, writer, layout: () => L,
+    state, open, gyro, update, renderer, camera, treats, shell, smash, T, rattle, gift, ease, music, writer, hand, layout: () => L,
     run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
     draw: () => renderer.render(scene, camera),
   };
