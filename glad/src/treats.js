@@ -77,6 +77,11 @@ export class Treats {
 
   // Den eldste nøtta blir en del av haugen, så plassen kan brukes på nytt
   settle(h) {
+    if (h.rest <= 0.6) {
+      // Midt i et hopp, så den legges ned først
+      h.p.y = Math.max(h.r * h.sit + slope(h.p.z), this.heap.rest(h.p.x, h.p.z));
+      h.q.copy(this.lie(h));
+    }
     const k = h.i % this.meshes.length;
     const mesh = h.cracked ? this.bare : this.meshes[k];
     const at = Math.floor(h.i / this.meshes.length);
@@ -154,6 +159,22 @@ export class Treats {
       h.v.z += (Math.random() - 0.5) * 1.2 * k;
       h.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(9 * k);
     }
+  }
+
+  // Slik ligger den i ro, lent bakover mot kameraet
+  lie(h) {
+    return this.flat.setFromEuler(new THREE.Euler(h.lean, h.yaw * h.spin, h.yaw * 0.4, 'YXZ'));
+  }
+
+  hop(h, speed) {
+    h.rest = 0;
+    h.v.y = speed;
+    h.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(speed * 4);
+  }
+
+  // Nøttene under fingeren hopper
+  poke(ray) {
+    for (const h of this.items) if (!h.crushed && h.rest > 0.6 && ray.distanceToPoint(h.p) < h.r + 0.2) this.hop(h, 2.4);
   }
 
   // Lokket er en tykk skive som står på skrå. Nøttene preller av den nærmeste siden.
@@ -234,9 +255,7 @@ export class Treats {
       const w = h.w.length();
       if (w > 0.01) h.q.premultiply(this.dq.setFromAxisAngle(this.ax.copy(h.w).divideScalar(w), w * dt));
       if (h.low && h.v.lengthSq() < 0.5) {
-        // Legg seg til ro, lent bakover mot kameraet
-        this.flat.setFromEuler(new THREE.Euler(h.lean, h.yaw * h.spin, h.yaw * 0.4, 'YXZ'));
-        h.q.slerp(this.flat, Math.min(1, dt * 7));
+        h.q.slerp(this.lie(h), Math.min(1, dt * 7));
         h.rest += h.v.lengthSq() < 0.05 ? dt : 0;
       }
     }
