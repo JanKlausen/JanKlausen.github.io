@@ -229,20 +229,26 @@ export class Shell {
     }
   }
 
+  spots(contact) {
+    if (this.free) for (const b of this.bits) contact.add(b.p, b.mesh.scale.x * 0.35);
+  }
+
   step(dt, half) {
     if (!this.free) return;
     for (const b of this.bits) if (b.rest <= 0.8) fall(b, dt, half, this.jar, 0.05);
   }
 }
 
+export const SHARD = 0.5; // hvor stor flekk en skallbit setter på bordet, i forhold til nøtta
 const SMALL = 0.88 / R; // nøttene på bordet har radius 0.88 i modellen
 
 // Biter av mange nøtter på en gang. Alle nøtter går i de samme bitene, dreid ulikt.
 export class Splinters {
-  constructor(material, count, jarPos, parts, { size = 1, low }) {
+  constructor(material, count, jarPos, parts, { size = 1, low, radius = R }) {
     const mat = shellMaterial(material);
     this.jar = jarPos;
     this.size = size;
+    this.radius = radius;
     this.low = low;
     this.rand = rng(33);
     this.group = new THREE.Group();
@@ -266,9 +272,9 @@ export class Splinters {
     this.moved = this.changed = true;
   }
 
-  // Biter inni glasset kaster ikke skygge
+  // Biter inni glasset har ikke noe med skyggene å gjøre
   shade(on) {
-    for (const { mesh } of this.parts) mesh.castShadow = on;
+    for (const { mesh } of this.parts) mesh.castShadow = mesh.receiveShadow = on;
   }
 
   clear(slot) {
@@ -283,7 +289,7 @@ export class Splinters {
     const s = size * this.size;
     const bits = this.parts.map(({ centre, n }) => {
       const b = {
-        n, p: centre.clone().multiplyScalar(s).applyQuaternion(q).add(p), q: q.clone(), v: new THREE.Vector3(), w: new THREE.Vector3(), flat: new THREE.Quaternion(), rest: 0,
+        n, R: this.radius * s, off: centre.length() * s, p: centre.clone().multiplyScalar(s).applyQuaternion(q).add(p), q: q.clone(), v: new THREE.Vector3(), w: new THREE.Vector3(), flat: new THREE.Quaternion(), rest: 0,
       };
       b.v.copy(n).applyQuaternion(q).multiplyScalar((1.1 + r() * 1.3) * (0.5 + power));
       b.v.y = Math.abs(b.v.y) * 0.6 + (0.9 + r() * 1.6) * (0.5 + power);
@@ -310,6 +316,10 @@ export class Splinters {
     }
   }
 
+  spots(contact) {
+    for (const nut of this.nuts) if (nut) for (const b of nut.bits) if (!b.held) contact.add(b.p, nut.s * SHARD);
+  }
+
   step(dt, half) {
     for (const nut of this.nuts) {
       if (!nut) continue;
@@ -322,7 +332,7 @@ export class Splinters {
   }
 
   draw() {
-    if (!this.moved) return;
+    if (!this.moved) return false;
     this.moved = false;
     let n = 0;
     for (const nut of this.nuts) {
@@ -340,6 +350,7 @@ export class Splinters {
       if (this.changed) mesh.instanceColor.needsUpdate = true;
     }
     this.changed = false;
+    return true;
   }
 }
 
@@ -376,6 +387,6 @@ export function halves(husk, kernel, count, jarPos) {
   const plain = (m) => Object.assign(m.clone(), { clearcoat: 0 });
   return {
     husks: new Splinters(plain(husk), count, jarPos, shards(2, 4), { size: SMALL, low: 0.3 }),
-    chunks: new Splinters(plain(kernel), count, jarPos, shards(2, 4, KERNEL), { low: 0.25 }),
+    chunks: new Splinters(plain(kernel), count, jarPos, shards(2, 4, KERNEL), { low: 0.25, radius: KERNEL.radius }),
   };
 }

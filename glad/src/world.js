@@ -4,6 +4,12 @@ import FONT from './font.json';
 import { QR } from './qr.js';
 import { rng } from './util.js';
 
+// Spotten er slukket etter at lyset har gått opp. Da skal den ikke koste noe heller.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+  /(spotLights\[ i \];[\s\S]*?)(RE_Direct\()/,
+  '$1if ( spotLight.color.r > 0.0 ) $2',
+);
+
 export const COLOR = {
   duskWall: new THREE.Color('#14251d'),
   dayWall: new THREE.Color('#efebe4'),
@@ -36,11 +42,14 @@ export function studio(renderer) {
   return t;
 }
 
-// Bakgrunn uten hjørne: gulvet buer opp i veggen.
-export function backdrop() {
+// Bakgrunn uten hjørne: gulvet buer opp i veggen, med radius BEND fra z = FOLD og bakover.
+export const BEND = 1.8;
+export const FOLD = 0.05;
+export const slope = (z) => (z > FOLD ? 0 : BEND - Math.sqrt(BEND * BEND - Math.min(BEND * 0.98, FOLD - z) ** 2));
+export function backdrop(renderer, env) {
   const pts = [[30, 0]];
-  const R = 1.8;
-  const Z = -1.75;
+  const R = BEND;
+  const Z = FOLD - BEND;
   for (let i = 0; i <= 24; i++) {
     const a = (i / 24) * (Math.PI / 2);
     pts.push([Z + R - Math.sin(a) * R, R - Math.cos(a) * R]);
@@ -69,9 +78,50 @@ export function backdrop() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setIndex(idx);
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: COLOR.duskWall, roughness: 1, envMapIntensity: 0.35 }));
+  const mat = new THREE.MeshStandardMaterial({ color: COLOR.duskWall, roughness: 1 });
+  // Veggen fyller hele skjermen. Lyset fra omgivelsene avhenger bare av hvor mye den buer, så det slås opp i en ferdig stripe.
+  const strip = { value: skyStrip(renderer, env) };
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.strip = strip;
+    s.vertexShader = `varying float vSky;\n${s.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vSky = (asin(clamp(normal.z, 0.0, 1.0)) / 1.5707963 * 63.0 + 0.5) / 64.0;`);
+    s.fragmentShader = `uniform sampler2D strip;\nvarying float vSky;\n${s.fragmentShader}`.replace('#include <lights_fragment_maps>', `
+      vec3 sky = texture2D(strip, vec2(vSky, 0.5)).rgb * envMapIntensity;
+      iblIrradiance += PI * sky;
+      radiance += sky;`);
+  };
+  const m = new THREE.Mesh(g, mat);
   m.receiveShadow = true;
   return m;
+}
+
+// Lyset fra omgivelsene på en matt flate, fra rett opp (gulvet) til rett frem (veggen)
+function skyStrip(renderer, env) {
+  const { height } = env.image;
+  const max = Math.log2(height) - 2;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { envMap: { value: env } },
+    defines: { ENVMAP_TYPE_CUBE_UV: 1, CUBEUV_TEXEL_WIDTH: 1 / (3 * Math.max(2 ** max, 112)), CUBEUV_TEXEL_HEIGHT: 1 / height, CUBEUV_MAX_MIP: `${max}.0` },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D envMap;
+      #include <common>
+      #include <cube_uv_reflection_fragment>
+      void main() {
+        float a = (gl_FragCoord.x - 0.5) / 63.0 * 1.5707963;
+        gl_FragColor = textureCubeUV(envMap, vec3(0.0, cos(a), sin(a)), 1.0);
+      }`,
+    depthTest: false,
+  });
+  const target = new THREE.WebGLRenderTarget(64, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  quad.frustumCulled = false;
+  renderer.setRenderTarget(target);
+  renderer.render(quad, new THREE.Camera());
+  renderer.setRenderTarget(null);
+  mat.dispose();
+  quad.geometry.dispose();
+  return target.texture;
 }
 
 // Vevd satin: fine tverrtråder og en tettere kant.
@@ -187,12 +237,12 @@ function glyph(ch) {
   if (!geoCache[ch]) {
     const g = new THREE.ExtrudeGeometry(shapesOf(ch), {
       depth: 0.16,
-      curveSegments: 14,
+      curveSegments: 8,
       bevelEnabled: true,
       bevelThickness: 0.018,
       bevelSize: 0.012,
       bevelOffset: -0.006,
-      bevelSegments: 5,
+      bevelSegments: 3,
     });
     g.translate(-FONT[ch].w / 2, 0, -0.08);
     geoCache[ch] = g;
@@ -212,6 +262,14 @@ export function letters(text) {
     return { ch, i, mesh, mat };
   });
   return { group, list };
+}
+
+// Den ferdige teksten i ett stykke, til når bokstavene har falt til ro
+export function solid(text, at, z) {
+  const parts = [...text].flatMap((ch, i) => (ch === ' ' ? [] : [glyph(ch).clone().scale(at[i].size, at[i].size, at[i].size).translate(at[i].x, at[i].y, z)]));
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  return g;
 }
 
 export function place(lines) {
@@ -280,6 +338,7 @@ function back(x) {
   x.restore();
 }
 
+export const fonts = {}; // ready er klar når etikettene er tegnet med riktig skrift
 function label(paint) {
   const c = document.createElement('canvas');
   c.width = 2048;
@@ -297,14 +356,14 @@ function label(paint) {
     t.needsUpdate = true;
   };
   draw();
-  const fonts = [`500 30px ${TITLE}`, `700 15px ${TITLE}`, `400 18px ${BODY}`];
-  Promise.all(fonts.map((f) => document.fonts.load(f, 'aå'))).then(draw, () => {});
+  const all = [`500 30px ${TITLE}`, `700 15px ${TITLE}`, `400 18px ${BODY}`];
+  fonts.ready = Promise.all([fonts.ready, Promise.all(all.map((f) => document.fonts.load(f, 'aå'))).then(draw, () => {})]);
   return t;
 }
 
 export function jar() {
   const { r, h, neck, lidR, lidH } = JAR;
-  const lathe = (pts, mat) => new THREE.Mesh(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 160), mat);
+  const lathe = (pts, mat) => new THREE.Mesh(new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(...p)), 112), mat);
   const round = (cx, cy, rad, from, to, n = 16) =>
     Array.from({ length: n + 1 }, (_, i) => {
       const a = from + ((to - from) * i) / n;
@@ -319,6 +378,22 @@ export function jar() {
   const top = new THREE.SplineCurve(swirl.map((p) => new THREE.Vector2(...p))).getPoints(90).map((p) => [Math.max(0, p.x), p.y]);
   const butter = lathe([[0, 0.07], ...round(q - 0.14, 0.21, 0.14, -H, 0), ...round(q - 0.2, h - 0.36, 0.2, 0, H * 0.9), [0.73, h - 0.14], ...top], cream);
   butter.castShadow = butter.receiveShadow = true;
+  // Smøret synker og stiger i glasset uten at virvelen på toppen blir klemt flat
+  const level = { value: 1 };
+  butter.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  for (const m of [cream, butter.customDepthMaterial]) {
+    m.onBeforeCompile = (s) => {
+      s.uniforms.level = level;
+      s.vertexShader = `uniform float level;\n${s.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float wall = ${(h - 0.57).toFixed(3)};
+        transformed.y -= clamp(transformed.y - 0.21, 0.0, wall) * (1.0 - clamp((level - 0.3) / 0.7, 0.0, 1.0));
+        transformed.y = 0.07 + (transformed.y - 0.07) * clamp(level / 0.3, 0.01, 1.0);`,
+      );
+    };
+  }
+  butter.userData.level = level;
   const glass = new THREE.MeshPhysicalMaterial({
     // Bare gjenskinnet legges til, så glasset selv er helt klart
     color: '#000000', roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 0.9, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,

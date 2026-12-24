@@ -7,8 +7,9 @@ import { Shell } from './shell.js';
 import { N, Rattle } from './rattle.js';
 import { Smash } from './smash.js';
 import { Sound } from './sound.js';
-import { COLOR, JAR, backdrop, jar, lacquer, letters, place, satin, shellTexture, studio } from './world.js';
-import { clamp, elastic, hermite, lerp, outBack, smooth } from './util.js';
+import { Contact } from './contact.js';
+import { COLOR, JAR, backdrop, fonts, jar, lacquer, letters, place, satin, solid, shellTexture, studio } from './world.js';
+import { clamp, elastic, glide, hermite, lerp, outBack, smooth } from './util.js';
 
 const TEXT = 'Hvis du leser dette, er jeg';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -26,6 +27,7 @@ const BOXPOS = V(0, 0, 1.2);
 const live = calm ? 0 : 1;
 const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.debug.checkShaderErrors = DEV; // sjekken tvinger telefonen til å vente mens siden lastes
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.VSMShadowMap;
@@ -35,7 +37,7 @@ const scene = new THREE.Scene();
 scene.environment = studio(renderer);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 120);
 
-const wall = backdrop();
+const wall = backdrop(renderer, scene.environment);
 wall.renderOrder = 1; // tegnes etter det som står foran, så skjulte piksler ikke regnes ut
 scene.add(wall);
 
@@ -48,6 +50,7 @@ Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -9, ne
 sun.shadow.normalBias = 0.03;
 sun.shadow.bias = -0.0004;
 sun.shadow.radius = 2.5;
+sun.shadow.blurSamples = 6;
 scene.add(sun, sun.target);
 
 const spot = new THREE.SpotLight('#fff0dc', 0, 40, 0.62, 1, 1.2);
@@ -58,6 +61,11 @@ scene.add(spot, spot.target);
 const silk = satin();
 const { group: textGroup, list: chars } = letters(TEXT);
 scene.add(textGroup);
+// Når bokstavene har falt til ro, tegnes de samlet
+const sentence = new THREE.Mesh(undefined, chars.at(-1).mat);
+sentence.castShadow = sentence.receiveShadow = true;
+sentence.visible = false;
+scene.add(sentence);
 
 /* ---------- Gaven ---------- */
 const gift = new THREE.Group();
@@ -66,11 +74,12 @@ gift.scale.setScalar(JAR.scale);
 scene.add(gift);
 const { body, butter, lid, glass, tags, lidY } = jar();
 glass.envMap = scene.environment;
-gift.add(body, lid);
-// Her ligger lokket når det er tatt av, så det ikke følger med når glasset snurrer
+gift.add(body);
+// Lokket har plassen sin i forhold til bordet, så det kan ligge i ro mens glasset snurrer
 const table = new THREE.Group();
 table.position.copy(BOXPOS);
 table.scale.copy(gift.scale);
+table.add(lid);
 scene.add(table);
 
 // Bånd rundt halsen: to halvdeler fra sløyfen og bakover
@@ -195,6 +204,32 @@ treats.crackle = (power, x) => music.crack(power, clamp(x / 5, -0.7, 0.7));
 const rattle = new Rattle(treats, gift, (power) => music.clack(power));
 rattle.group.visible = false;
 body.add(rattle.group);
+// Myke flekker der glasset, lokket og nøttene står på bordet
+const under = new Contact(1, 20);
+const edges = new Contact(14, 6);
+const litter = new Contact(1000);
+scene.add(under.mesh, edges.mesh, litter.mesh);
+function setContact(moved) {
+  if (moved) {
+    litter.begin();
+    treats.spots(litter);
+    shell.spots(litter);
+    litter.end();
+  }
+  under.begin();
+  if (!smash.done) under.add(tmp.copy(gift.position).setY(gift.position.y + 0.16), -0.98);
+  under.end();
+  edges.begin();
+  if (smash.done) smash.spots(edges);
+  else if (state.loose > OFF) {
+    // Kanten på lokket, som en rad med små kuler
+    for (let i = -2; i <= 2; i++) {
+      const a = i * 0.24;
+      edges.add(tmp.set(Math.cos(a) * 0.8, 0.17, Math.sin(a) * 0.8).applyQuaternion(tilted).add(lid.position).multiplyScalar(JAR.scale).add(BOXPOS), 0.2);
+    }
+  }
+  edges.end();
+}
 
 let L; // gjeldende oppsett
 function layout(wide) {
@@ -302,6 +337,8 @@ function layout(wide) {
     }
     return (best / (writer.rows - 1)) * writer.length;
   };
+  sentence.geometry.dispose();
+  sentence.geometry = solid(TEXT, textEnd, TEXTZ);
   L = { wide, view, intro, textEnd, textStart, s0, iAt, cuts, cues: cues.map(near).sort((a, b) => a - b) };
   passed.fill(-1);
 }
@@ -311,7 +348,8 @@ const tips = $('tips');
 const music = new Sound();
 const smash = new Smash({ scene, gift, body, lid, tags, treats, rattle, jarPos: BOXPOS, env: scene.environment, sound: music });
 const gyro = new Gyro();
-const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, beat: 0, rage: 0, shaking: false, entered: false, enter: Infinity };
+const lift = { x: 0, v: 0 }; // hvor langt frem glasset er mens det ristes
+const state = { t: 0, T: -1, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, still: 9, bump: 0, beat: 0, rage: 0, shaking: false, wet: 0, loose: 0, rate: 0, rock: 9, entered: false, enter: Infinity };
 const pull = { x: 0, y: 0, z: 0, w: 0, target: 0, amount: 0 };
 const look = { x: 0, y: 0, tx: 0, ty: 0, ox: 0, oy: 0 };
 const cam = { p: V(0, 0, 0), q: V(0, 0, 0) };
@@ -337,10 +375,16 @@ const hover = { x: 0, y: 0, w: 0, tw: 0 };
 function sway(i, s, Q, k) {
   const { t, T: now } = state;
   const age = now - passed[i];
-  const settle = passed[i] < 0 ? 0.3 : 0.3 * Math.exp(-age * 1.9);
-  const wave = Math.sin(s * 2.1 - t * 6);
-  Q[k + 2] += settle * wave + live * 0.035 * Math.sin(s * 0.9 - t * 1.3);
-  Q[k + 1] += settle * 0.35 * Math.cos(s * 1.7 - t * 5) + live * 0.018 * Math.sin(s * 0.6 + t * 1.1);
+  if (passed[i] < 0 || age < 5) {
+    // Blafrer like bak spissen
+    const settle = passed[i] < 0 ? 0.3 : 0.3 * Math.exp(-age * 1.9);
+    Q[k + 2] += settle * Math.sin(s * 2.1 - t * 6);
+    Q[k + 1] += settle * 0.35 * Math.cos(s * 1.7 - t * 5);
+  }
+  if (live) {
+    Q[k + 2] += 0.035 * Math.sin(s * 0.9 - t * 1.3);
+    Q[k + 1] += 0.018 * Math.sin(s * 0.6 + t * 1.1);
+  }
   for (const p of state.pulse) {
     const a = t - p.t;
     const d = Math.abs(s - p.s) - a * 7;
@@ -393,7 +437,7 @@ function setCamera(dt) {
   // Telefonen virker som et vindu: vipp den, og du ser scenen fra en annen side
   const tilt = calm && !state.wantsTilt ? 0 : 1;
   const auto = gyro.active ? 0.35 : 1;
-  const hold = 1 - 0.75 * smooth(0, 1, state.shake);
+  const hold = 1 - 0.75 * state.shake;
   const yaw = look.x * 0.22 + look.ox - gyro.x * 0.42 * tilt * hold + Math.sin(state.t * 0.4) * 0.13 * live * auto;
   const pitch = clamp(look.y * 0.08 + look.oy - gyro.y * 0.24 * tilt * hold + Math.sin(state.t * 0.23) * 0.015 * live, -0.12, 0.4);
   const r = cam.p.clone().sub(cam.q);
@@ -410,11 +454,11 @@ const eye = V(0, 0, 0);
 function setJar(now) {
   const h = now - state.hero;
   const on = state.hero >= 0 && h < HERO;
-  const r = smooth(0, 1, state.shake);
+  const r = state.shake;
   const p = Math.max(r, on ? smooth(0, 1.6, h) * (1 - smooth(3.4, HERO, h)) : 0);
   const w = Math.max(3 / camera.aspect, 4.6) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   // Følg kameraet nesten helt, så glasset blir midt i bildet også når telefonen vippes
-  eye.copy(cam.p).lerp(camera.position, 0.85);
+  eye.copy(cam.p).lerp(camera.position, lerp(0.95, 1, r));
   heroPos.copy(cam.q).sub(eye).normalize().multiplyScalar(w).add(eye);
   heroPos.y -= 1.25 - 0.45 * r; // høyere når det ristes, så teksten ikke dekker nøttene
   gift.position.copy(BOXPOS).lerp(heroPos, p);
@@ -427,8 +471,66 @@ function setJar(now) {
   // Når det ristes, vises den klare siden av glasset, og det henger litt etter hånden
   gift.position.addScaledVector(lag, r);
   gift.rotation.set(0.1 * p, a + 1.15 * r, -lag.x * 0.5 * r);
-  const home = now >= T.lid && !state.shake ? table : gift;
-  if (!smash.done && lid.parent !== home) home.add(lid);
+}
+
+// Lokket: skrus løs, går i en bue over kanten og blir stående på skrå mot bordet.
+// loose går fra 0 (skrudd fast) til 1 (på bordet), og samme vei brukes begge retninger.
+const OFF = 0.22;
+const UP = V(0, 1, 0);
+const LEAN = -1.27;
+const EDGE = [1.42 + 0.88 * Math.cos(LEAN), 0.86 + 0.88 * Math.sin(LEAN)];
+// Der lokket blir liggende, så nøttene legger seg rundt det
+BOXPOS.lid = {
+  p: V(1.42 - 0.17 * Math.sin(LEAN), 0.86 + 0.17 * Math.cos(LEAN), -0.1).multiplyScalar(JAR.scale).add(BOXPOS),
+  n: V(-Math.sin(LEAN), Math.cos(LEAN), 0),
+  r: 0.88 * JAR.scale,
+  thick: 0.17 * JAR.scale,
+};
+const seat = V(0, 0, 0);
+const lean = new THREE.Quaternion();
+const spin = new THREE.Quaternion();
+const tilted = new THREE.Quaternion();
+function setLid() {
+  const o = state.loose;
+  seat.set(0, lidY + 0.09 * smooth(0, 0.3, o), 0);
+  gift.updateMatrix();
+  seat.applyMatrix4(gift.matrix).sub(BOXPOS).divideScalar(JAR.scale);
+  lid.quaternion.copy(gift.quaternion);
+  if (o > OFF) {
+    const u = (o - OFF) / (1 - OFF);
+    const f = u * (0.4 + 0.6 * u);
+    // Det vipper så vidt på kanten når det lander
+    const a = LEAN + 0.09 * live * Math.exp(-5 * state.rock) * Math.sin(15 * state.rock);
+    lid.position.set(
+      lerp(seat.x, EDGE[0] - 0.88 * Math.cos(a), smooth(0, 1, f)),
+      hermite(f, 0, 1, seat.y, EDGE[1] - 0.88 * Math.sin(a), 4.6, -1.6),
+      lerp(seat.z, -0.1, smooth(0, 1, f)),
+    );
+    lid.quaternion.slerp(lean.setFromAxisAngle(tmp.set(0, 0, 1), a), smooth(0.08, 1, f));
+  } else lid.position.copy(seat);
+  tilted.copy(lid.quaternion);
+  lid.quaternion.multiply(spin.setFromAxisAngle(UP, -2.6 * smooth(0, 0.36, o)));
+}
+
+function moveLid(now, dt) {
+  const was = state.loose;
+  if (now <= T.end) {
+    state.loose = now < T.lid ? OFF * clamp(now - T.lid + 1) : OFF + (1 - OFF) * clamp(now - T.lid);
+  } else {
+    // Lokket venter til glasset står på bordet igjen
+    const shut = state.shaking || state.shake > 0.004;
+    state.rate += ((shut ? -1 / 0.42 : 1 / 1.3) - state.rate) * (1 - Math.exp(-dt * 18));
+    state.loose = clamp(state.loose + state.rate * dt);
+    if (state.loose === 1 || state.loose === 0) state.rate = 0;
+    if (was > 0 && !state.loose) music.effect('lokk', { vol: 0.45 });
+    if (was <= OFF && state.loose > OFF) music.effect('plopp', { vol: 0.35 });
+  }
+  state.rock += dt;
+  if (was < 1 && state.loose === 1) {
+    state.rock = 0;
+    music.effect('lokk', { vol: 0.1 });
+  }
+  setLid();
 }
 
 // Ristes telefonen, skrus lokket på, smøret blir til hele nøtter igjen, og de skrangler til det er stille
@@ -445,22 +547,21 @@ function shake(dt) {
   state.still = ready && gyro.energy > (state.shake ? 0.6 : 1.5) ? 0 : state.still + dt;
   const on = ready && state.still < 1.5;
   if (on) state.shaken = true;
-  state.shake = clamp(state.shake + (on ? dt / 0.6 : -dt / 1.2));
+  const was = lift.x;
+  glide(lift, on ? 1 : 0, on ? 10 : 2.6, dt);
+  state.shake = lift.x;
+  if (!smash.done && was > 0.015 && lift.x <= 0.015) music.effect('bord', { vol: 0.3 });
   if (on !== state.shaking) {
     state.shaking = on;
     music.duck(on && !smash.done);
-    if (on && !smash.done) music.effect('lokk', { vol: 0.45, gap: 0.5 });
   }
-  if (!smash.done && state.shut && !on && state.shake < 0.4) music.effect('plopp', { vol: 0.35 });
-  state.shut = state.shake > (state.shut ? 0.4 : 0.9);
   const { jerk, down } = gyro;
   const s = state.shake;
   lag.lerp(force.set(jerk.x, jerk.y, 0).multiplyScalar(on ? 0.014 : 0).clampLength(0, 0.3), 1 - Math.exp(-dt * 16));
-  rattle.group.visible = s > 0 && !smash.done;
-  const level = 1 - smooth(0.2, 0.95, s);
-  butter.visible = level > 0.01;
-  butter.scale.y = Math.max(0.01, level);
-  butter.position.y = 0.07 * (1 - level);
+  const full = 1 - smooth(0.12, 0.95, s);
+  rattle.group.visible = full < 1 && !smash.done;
+  butter.visible = full > 0.01;
+  butter.userData.level.value = full;
   if (!s) {
     if (state.rage && !smash.done) rattle.whole();
     state.rage = 0;
@@ -479,7 +580,10 @@ function shake(dt) {
   }
   if (smash.done) return;
   // Tyngden følger telefonen til siden, men dybden holdes utenfor så nøttene ikke hoper seg opp bak
-  force.set(down.x, down.y > 0.4 ? down.y : -Math.hypot(down.y, down.z), 0).multiplyScalar(11);
+  force.set(down.x, down.y > 0.4 ? down.y : -Math.hypot(down.y, down.z), 0);
+  // På vei tilbake til bordet legger alt seg på bunnen, uansett hvordan telefonen holdes
+  if (!on) force.lerp(tmp.set(0, -1, 0), 1 - s);
+  force.multiplyScalar(11);
   if (on) force.add(tmp.set(jerk.x, jerk.y, jerk.z).multiplyScalar(5).clampLength(0, 130));
   rattle.update(dt, force.applyQuaternion(turned.copy(gift.quaternion).invert()));
   // Rister man lenge, knuses nøttene en etter en. Så slår glasset sprekker i tre rykk, og til slutt går det i knas.
@@ -503,6 +607,9 @@ function shake(dt) {
 const col = new THREE.Color();
 function setLetters() {
   const t = state.T;
+  sentence.visible = t > 3.3;
+  textGroup.visible = !sentence.visible;
+  if (sentence.visible) return;
   chars.forEach(({ ch, i, mesh, mat }) => {
     if (ch === ' ') return;
     const b = L.textEnd[i];
@@ -561,7 +668,6 @@ function update(dt) {
   // Lyset går opp
   const day = smooth(0.3, 2.6, now);
   wall.material.color.copy(COLOR.duskWall).lerp(COLOR.dayWall, day);
-  wall.material.envMapIntensity = lerp(0.25, 0.6, day);
   glass.envMapIntensity = lerp(0.45, 0.16, day);
   glass.specularIntensity = lerp(1, 0.6, day);
   sun.intensity = lerp(0.75, 2.1, day);
@@ -588,7 +694,10 @@ function update(dt) {
   const head = headAt(now);
   const tail = hermite(now, T.tail0, T.tail1, 0, L.s0 - 0.2, 0, 0);
   const ds = writer.length / (writer.rows - 1);
-  for (let i = 0; i < writer.rows && i * ds <= head; i++) if (passed[i] < 0) passed[i] = now;
+  while (now >= 0 && state.wet < writer.rows && state.wet * ds <= head) {
+    if (passed[state.wet] < 0) passed[state.wet] = now;
+    state.wet++;
+  }
   state.pulse = state.pulse.filter((p) => t - p.t < 4);
   const start = [tail, 0, 0];
   const end = [head, head, head];
@@ -603,11 +712,14 @@ function update(dt) {
     end[i] = a;
     start[i + 1] = lerp(a, b, smooth(0, 0.8, now - at));
   });
-  // Skriften svaier så rolig at det holder med ett av de tre båndene per bilderute mens glasset ristes.
-  // Skyggene tas i den fjerde.
+  // Når alt ligger i ro, og mens glasset ristes, svaier skriften så rolig at det holder med ett av de tre
+  // båndene per bilderute og skyggene i den fjerde. Faller det bare nøtter, holder det med skygger annenhver gang.
   state.beat = (state.beat + 1) % 4;
-  renderer.shadowMap.needsUpdate ||= !state.shake || state.beat === 3;
-  pieces.forEach((p, i) => (!state.shake || state.beat === i) && p.update(start[i], end[i], sway));
+  const moves = (lift.x > 0 && lift.x < 1) || (state.loose > 0 && state.loose < 1) || state.rock < 1;
+  const after = now > T.end && now - state.hero > HERO && !moves && !(smash.done && smash.age < 4);
+  const quiet = after && !state.stir && !state.pulse.length && hover.w < 0.01;
+  renderer.shadowMap.needsUpdate ||= !after || (quiet || lift.x ? state.beat === 3 : state.beat % 2 === 1);
+  pieces.forEach((p, i) => ((!state.shake && !quiet) || state.beat === i) && p.update(start[i], end[i], sway));
 
   // Prikken over i-en er en macadamianøtt
   const iTime = state.dotAt;
@@ -662,20 +774,7 @@ function update(dt) {
   }
 
   // Lokket spretter av og nøttene drysser
-  const o = clamp((now - T.lid) / 1.15);
-  const e = 1 - (1 - o) ** 2;
-  if (!smash.done) {
-    lid.position.set(lerp(0, 1.42, e), lidY + Math.sin(o * Math.PI) * 1.3 + lerp(0, 0.86 - lidY, o * o), lerp(0, -0.1, e));
-    lid.rotation.set(0, smooth(T.lid - 1, T.lid, now) * -2.5 * (1 - e), -1.27 * e);
-    // På glasset igjen mens det ristes
-    const shut = smooth(0, 0.45, state.shake);
-    if (shut) {
-      lid.position.lerp(tmp.set(0, lidY, 0), shut);
-      lid.position.y += Math.sin(shut * Math.PI) * 0.7;
-      lid.rotation.y = (1 - shut) * 2.5;
-      lid.rotation.z *= 1 - shut;
-    }
-  }
+  if (!smash.done) moveLid(now, dt);
   once('lid', now >= T.lid, () => music.effect('plopp', { vol: 0.5 }));
   const want = Math.floor(clamp((now - T.lid - 0.3) / 1.8) * 34);
   while (state.spawned < want) {
@@ -688,7 +787,8 @@ function update(dt) {
     for (let i = 0; i < n; i++) treats.step(slow / n);
   }
   smash.step(slow, dt, camera);
-  treats.draw();
+  state.stir = treats.draw();
+  setContact(state.stir || !after);
   once('end', now >= T.end, () => {
     $('after').hidden = false;
     document.body.classList.add('done');
@@ -741,8 +841,9 @@ function finish() {
 }
 
 function replay() {
-  Object.assign(state, { T: -1, t: 0, enter: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, rage: 0, still: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
+  Object.assign(state, { T: -1, t: 0, enter: 0, pulse: [], spawned: 0, cue: 0, fired: {}, hero: -1, shake: 0, rage: 0, still: 9, loose: 0, rate: 0, rock: 9, dotAt: undefined, cut0: undefined, cut1: undefined });
   passed.fill(-1);
+  state.wet = 0;
   treats.reset();
   shell.reset();
   smash.reset();
@@ -751,7 +852,8 @@ function replay() {
   music.wait();
   gift.position.copy(BOXPOS);
   gift.rotation.set(0, 0, 0);
-  gift.add(lid);
+  table.add(lid);
+  Object.assign(lift, { x: 0, v: 0 });
   pull.target = pull.w = 0;
   look.ox = look.oy = 0;
   $('after').hidden = true;
@@ -835,7 +937,7 @@ const up = (e) => {
   // Trykk på glasset, og det kommer frem igjen
   aim(e, 2.2);
   if (!smash.done && state.T > T.end && Math.abs(hit.x) < 1.3 && hit.y > 0 && hit.y < 2.5) {
-    if (!calm && !state.shake && state.T - state.hero > HERO) {
+    if (!calm && !state.shake && state.loose === 1 && state.T - state.hero > HERO) {
       state.hero = state.T;
       music.effect('silke', { vol: 0.2 });
     }
@@ -910,6 +1012,7 @@ function resize() {
   const wide = camera.aspect >= 1.05;
   if (!L || L.wide !== wide) {
     layout(wide);
+    state.wet = 0;
     if (state.T >= 0) {
       const head = headAt(state.T);
       const ds = writer.length / (writer.rows - 1);
@@ -931,7 +1034,8 @@ addEventListener('resize', resize);
 resize();
 
 function ease() {
-  const on = state.shake > 0 || (smash.done && smash.age < 3);
+  // Skarpt igjen mens glasset henger stille, før det går tilbake til bordet
+  const on = (state.shaking && state.still < 0.6) || (smash.done && smash.age < 3);
   if (on !== rough.on) {
     rough.on = on;
     renderer.setPixelRatio(on ? Math.min(rough.q, quality) : quality);
@@ -973,20 +1077,40 @@ function frame(ms) {
 
 update(0);
 setCamera(-1);
-// Gjør klart alt som dukker opp senere, så det ikke hakker når skallet ryker
 renderer.compile(scene, camera);
-smash.warm(() => {
-  rattle.group.visible = true;
-  renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
-  rattle.group.visible = false;
-});
-document.body.classList.add('ready');
 music.load();
+// Tegner alt som dukker opp senere en gang, i et hjørne på noen få piksler. Da er det klart på skjermkortet,
+// og telefonen slipper å stoppe opp når en bokstav, et skall eller en skygge vises for første gang.
+function warm() {
+  const all = [];
+  scene.traverse((o) => {
+    all.push([o, o.visible, o.frustumCulled, o.count]);
+    o.visible = true;
+    o.frustumCulled = false;
+    if (o.isInstancedMesh) o.count ||= 1;
+  });
+  renderer.setViewport(0, 0, 8, 8);
+  for (const broken of [true, false]) {
+    treats.heap.smash(broken);
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+  }
+  renderer.setViewport(0, 0, innerWidth, innerHeight);
+  for (const [o, visible, culled, count] of all) {
+    o.visible = visible;
+    o.frustumCulled = culled;
+    if (o.isInstancedMesh) o.count = count;
+  }
+}
+Promise.race([fonts.ready, new Promise((done) => setTimeout(done, 1500))]).then(() => {
+  warm();
+  document.body.classList.add('ready');
+  if (!DEV) renderer.setAnimationLoop(frame);
+}).catch((e) => setTimeout(() => { throw e; })); // så siden faller tilbake til ren tekst
 if (DEV) {
   window.glad = {
     state, open, gyro, update, renderer, camera, treats, shell, smash, T, rattle, gift, ease, music, writer, layout: () => L,
     run: (s) => { for (let i = 0; i < s * 60; i++) update(1 / 60); },
     draw: () => renderer.render(scene, camera),
   };
-} else renderer.setAnimationLoop(frame);
+}
