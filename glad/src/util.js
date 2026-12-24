@@ -14,6 +14,18 @@ export const hermite = (t, t0, t1, a, b, va, vb) => {
   const u3 = u2 * u;
   return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * h * va + (3 * u2 - 2 * u3) * b + (u3 - u2) * h * vb;
 };
+// Flytter o.x mot goal med jevn akselerasjon og like jevn oppbremsing. Kan snu når som helst uten rykk.
+export const glide = (o, goal, acc, dt) => {
+  const d = goal - o.x;
+  const want = Math.sign(d) * Math.sqrt(2 * acc * Math.abs(d));
+  o.v += clamp(want - o.v, -acc * dt * 2, acc * dt * 2);
+  if (Math.abs(o.v) > Math.abs(want) && o.v * want > 0) o.v = want;
+  o.x += o.v * dt;
+  if (Math.abs(goal - o.x) < 2e-4 || (goal - o.x) * d < 0) {
+    o.x = goal;
+    o.v = 0;
+  }
+};
 // Liten fast tilfeldighetsgenerator, slik at alle får samme scene.
 export const rng = (seed) => () => {
   seed = (seed + 0x6d2b79f5) | 0;

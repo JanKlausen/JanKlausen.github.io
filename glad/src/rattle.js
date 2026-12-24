@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { JAR } from './world.js';
 import { KINDS } from './treats.js';
-import { clamp, lerp, rng } from './util.js';
+import { clamp, rng } from './util.js';
 
 export const N = 40;
 const FLOOR = 0.07;
 const TOP = JAR.h - 0.03;
+const SIDE = JAR.r - 0.055;
+const S2 = Math.SQRT1_2;
+// Flatene inni glasset: retningen utover (bort fra midten, og opp) og hvor langt ut flaten ligger.
+// Lokk, bunn, vegg, skulder og den runde overgangen mellom bunn og vegg.
+const WALLS = [[0, 1, TOP], [0, -1, -FLOOR], [1, 0, SIDE], [0.848, 0.53, 0.848 * SIDE + 0.53 * (JAR.h - 0.3)], [S2, -S2, (SIDE - 0.14 - 0.21) * S2 + 0.14]];
 
 // Hele nøtter inni glasset. De ligger skjult i smøret og kommer til syne når telefonen ristes.
 // Regnes ut i glassets egne koordinater, så de følger med når det flyttes og snus.
@@ -20,7 +25,6 @@ export class Rattle {
       const m = new THREE.InstancedMesh(KINDS[i].geo(true), s.material, Math.ceil(N / sources.length));
       m.instanceColor = s.instanceColor;
       m.frustumCulled = false;
-      m.receiveShadow = true;
       this.group.add(m);
       return m;
     });
@@ -77,7 +81,8 @@ export class Rattle {
     for (const bit of h.bits) {
       bit.held = true;
       const v = bit.v.clone().applyQuaternion(back).multiplyScalar(0.5).add(h.v);
-      this.all.push({ bit, p: gift.worldToLocal(bit.p.clone()), q: back.clone().multiply(bit.q), v, w: bit.w.clone(), r: h.r * 0.52 });
+      const { R, off } = bit;
+      this.all.push({ bit, p: gift.worldToLocal(bit.p.clone()), q: back.clone().multiply(bit.q), v, w: bit.w.clone(), r: h.r * 0.52, R: R / gift.scale.x, off: off / gift.scale.x, a: new THREE.Vector3() });
     }
     this.all.splice(this.all.indexOf(h), 1);
     this.left--;
@@ -143,6 +148,7 @@ export class Rattle {
     const { all, f, n } = this;
     const steps = Math.max(1, Math.round(dt / (this.left ? 0.0056 : 0.0083)));
     const k = dt / steps;
+    for (const h of all) if (h.bit) h.a.copy(h.bit.n).applyQuaternion(h.q);
     for (let s = 0; s < steps; s++) {
       for (const h of all) {
         h.v.addScaledVector(f, k).multiplyScalar(0.998).clampLength(0, 13);
@@ -150,14 +156,22 @@ export class Rattle {
       }
       for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) this.touch(all[i], all[j]);
       for (const h of all) {
-        const up = h.p.y + h.r - TOP;
-        if (up > 0) { n.set(0, -1, 0); this.wall(h, up); }
-        const down = FLOOR + h.r - h.p.y;
-        if (down > 0) { n.set(0, 1, 0); this.wall(h, down); }
-        // Glasset smalner inn mot halsen
-        const R = lerp(JAR.r - 0.05, JAR.neck - 0.05, clamp((h.p.y - JAR.h + 0.36) / 0.3)) - h.r;
-        const d = Math.hypot(h.p.x, h.p.z);
-        if (d > R) { n.set(-h.p.x / d, 0, -h.p.z / d); this.wall(h, d - R); }
+        for (const [out, up, far] of WALLS) {
+          // En halv nøtt er en halvkule: midten av hele nøtta ligger off bak biten, og a er veien ut gjennom hvelvet
+          const x = h.bit ? h.p.x - h.a.x * h.off : h.p.x;
+          const y = h.bit ? h.p.y - h.a.y * h.off : h.p.y;
+          const z = h.bit ? h.p.z - h.a.z * h.off : h.p.z;
+          const d = Math.hypot(x, z) || 1e-6;
+          n.set((-x / d) * out, -up, (-z / d) * out);
+          let reach = h.r;
+          if (h.bit) {
+            const k = h.a.dot(n);
+            reach = k < 0 ? h.R : h.R * Math.sqrt(Math.max(0, 1 - k * k));
+          }
+          // Litt klaring for bitene, så smøret dekker dem når det stiger
+          const deep = d * out + y * up + reach - far + (h.bit ? 0.02 : 0);
+          if (deep > 0) this.wall(h, deep);
+        }
       }
     }
     for (const h of all) {

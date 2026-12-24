@@ -170,16 +170,6 @@ export class Smash {
     this.crack(0);
   }
 
-  // Tegner alt som ellers er skjult en gang mens siden lastes, så telefonen ikke må stoppe opp for det senere
-  warm(draw) {
-    const parts = [...this.treats.splinters.flatMap((s) => s.parts.map((p) => p.mesh)), ...this.treats.heap.all];
-    this.group.visible = this.lines.mesh.visible = true;
-    for (const m of parts) m.count = 1;
-    draw();
-    for (const m of parts) m.count = 0;
-    this.reset();
-  }
-
   // Hvor langt sprekkene har nådd, fra 0 til 1
   crack(k) {
     const { mesh, reach } = this.lines;
@@ -246,7 +236,7 @@ export class Smash {
     fling(cap, r);
     cap.w.set(5, 1, 3);
     cap.flat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.6);
-    launch(cap, dir.set(0, 1, 0), this.lift(this.to.set(0.35, cap.low, 0.3 + front * 2)), 1.7, 0.5);
+    launch(cap, dir.set(0, 1, 0), this.lift(this.to.set(0.35, cap.low, 1.15 + front)), 1.7, 0.5);
     cap.land = () => this.sound.effect('lokk', { vol: 0.8 });
 
     // Bitene av nøttene i glasset spres
@@ -266,6 +256,12 @@ export class Smash {
         launch(b, dir, this.lift(this.to), 0.8 + r() * 0.8, 0.5 + r() * 1.3);
       }
     }
+  }
+
+  // Flekkene under lokket og etikettene
+  spots(contact) {
+    contact.add(this.cap.p, -JAR.r);
+    for (const b of this.papers) for (let i = -1; i < 2; i++) contact.add(this.to.set(i * 0.42, -0.42, 0.1).applyQuaternion(b.q).add(b.p), 0.24);
   }
 
   // Alt går sakte et øyeblikk mens glasset åpner seg

@@ -80,6 +80,8 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
 @media (max-width:359px){#more,#tilt{padding:0 8px;font-size:15px}#again,#sound,.done #tilt{width:48px}}
 @keyframes in{from{opacity:0;transform:translateY(12px)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* På en telefon som ligger, står etiketten ved siden av glasset i stedet for foran det */
+@media (orientation:landscape) and (max-height:500px){.controls{left:max(16px,env(safe-area-inset-left));right:auto;width:304px}}
 </style>
 </head>
 <body>
@@ -127,6 +129,6 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
 </dialog>
 <noscript><style>.message span{opacity:1}canvas,.controls{display:none}</style></noscript>
 <script>addEventListener('error',function(e){if((e.target===window||e.target.tagName==='SCRIPT')&&!document.body.classList.contains('ready'))document.body.classList.add('fallback')},true)</script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

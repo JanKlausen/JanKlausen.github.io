@@ -1,16 +1,16 @@
 import * as THREE from 'three';
-import { JAR, halfNut, lacquer, shellTexture } from './world.js';
+import { JAR, halfNut, lacquer, shellTexture, slope } from './world.js';
 import { Heap } from './heap.js';
 import { chunks, halves, husks } from './shell.js';
 import { clamp, rng } from './util.js';
 
 const G = 11;
 // fine er til nøttene inni glasset, som vises på nært hold
-const ball = (fine) => new THREE.SphereGeometry(0.88, fine ? 44 : 26, fine ? 28 : 16);
+const ball = (fine) => new THREE.SphereGeometry(0.88, fine ? 32 : 26, fine ? 20 : 16);
 export const KINDS = [
   { geo: ball, map: shellTexture, lean: -0.5, spin: 3, sit: 1, colors: ['#ffffff', '#e8d6c6', '#fff1dd'] },
-  { geo: (fine) => (fine ? halfNut() : halfNut(24, 8)), lean: -0.75, spin: 0.35, sit: 0.8, paint: true, colors: ['#ffffff'] },
-  { geo: (fine) => new THREE.SphereGeometry(0.66, fine ? 36 : 22, fine ? 24 : 14).scale(1, 0.93, 1), lean: 0, spin: 1, sit: 0.72, size: 0.66, colors: ['#f3e2bf', '#ead2a4', '#f7ead0'] },
+  { geo: (fine) => (fine ? halfNut(36, 9) : halfNut(24, 8)), lean: -0.75, spin: 0.35, sit: 0.8, paint: true, colors: ['#ffffff'] },
+  { geo: (fine) => new THREE.SphereGeometry(0.66, fine ? 30 : 22, fine ? 18 : 14).scale(1, 0.93, 1), lean: 0, spin: 1, sit: 0.72, size: 0.66, colors: ['#f3e2bf', '#ead2a4', '#f7ead0'] },
   { geo: ball, map: shellTexture, lean: 0.4, spin: 3, sit: 1, colors: ['#f0ddcb', '#ffffff'] },
 ];
 
@@ -146,7 +146,7 @@ export class Treats {
     for (const s of this.splinters) s.kick(power);
     this.moved = true;
     for (const h of this.items) {
-      if (h.crushed || h.p.y > Math.max(h.r, this.heap.rest(h.p.x, h.p.z)) + h.r * 0.5) continue;
+      if (h.crushed || h.p.y > Math.max(h.r + slope(h.p.z), this.heap.rest(h.p.x, h.p.z)) + h.r * 0.5) continue;
       const k = power * (0.4 + Math.random() * 0.6);
       h.rest = 0;
       h.v.y += 2.6 * k;
@@ -154,6 +154,28 @@ export class Treats {
       h.v.z += (Math.random() - 0.5) * 1.2 * k;
       h.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(9 * k);
     }
+  }
+
+  // Lokket er en tykk skive som står på skrå. Nøttene preller av den nærmeste siden.
+  dodge(h, { p, n, r, thick }, dt) {
+    const off = this.ax.subVectors(h.p, p);
+    const deep = off.dot(n);
+    const flat = thick + h.r - Math.abs(deep);
+    if (flat <= 0) return;
+    off.addScaledVector(n, -deep);
+    const out = off.length();
+    const edge = r + h.r - out;
+    if (edge <= 0) return;
+    let push = flat;
+    if (edge < flat) {
+      push = edge;
+      off.divideScalar(out);
+    } else off.copy(n).multiplyScalar(Math.sign(deep) || 1);
+    h.p.addScaledVector(off, Math.min(push, 0.03));
+    const v = h.v.dot(off);
+    if (v < 0) h.v.addScaledVector(off, -1.3 * v);
+    // Ingen blir hengende i kilen mellom glasset og lokket
+    h.v.z += (h.p.z < p.z ? -3 : 3) * dt;
   }
 
   step(dt) {
@@ -167,14 +189,15 @@ export class Treats {
       h.v.y -= G * dt;
       h.p.addScaledVector(h.v, dt);
       const pile = heap.rest(h.p.x, h.p.z);
-      const lim = Math.max(h.r * h.sit, pile);
+      const lim = Math.max(h.r * h.sit + slope(h.p.z), pile);
       if (h.p.y < lim) {
         h.p.y = lim;
         if (pile) {
           // Triller ned i gropene i haugen
           const e = 0.06;
-          h.v.x -= clamp((heap.rest(h.p.x + e, h.p.z) - heap.rest(h.p.x - e, h.p.z)) / (2 * e), -2, 2) * 9 * dt;
-          h.v.z -= clamp((heap.rest(h.p.x, h.p.z + e) - heap.rest(h.p.x, h.p.z - e)) / (2 * e), -2, 2) * 9 * dt;
+          const slip = 9 * dt * clamp(2.4 - h.age * 0.5); // til den finner roen
+          h.v.x -= clamp((heap.rest(h.p.x + e, h.p.z) - heap.rest(h.p.x - e, h.p.z)) / (2 * e), -2, 2) * slip;
+          h.v.z -= clamp((heap.rest(h.p.x, h.p.z + e) - heap.rest(h.p.x, h.p.z - e)) / (2 * e), -2, 2) * slip;
         }
         const power = Math.min(1, -h.v.y / 12);
         if (h.shell) this.crack(h, power);
@@ -201,6 +224,7 @@ export class Treats {
           h.p.z = o.z + (dz / d) * e;
         }
       }
+      if (o.lid && !o.gone) this.dodge(h, o.lid, dt);
       if (Math.abs(h.p.x) > half - h.r) {
         h.p.x = Math.sign(h.p.x) * (half - h.r);
         h.v.x *= -0.5;
@@ -244,10 +268,18 @@ export class Treats {
     }
   }
 
+  // Hvor alt som ligger på bordet, treffer det
+  spots(contact) {
+    for (const h of this.items) if (!h.crushed) contact.add(h.p, h.r * (h.shell ? 1 : 0.8));
+    for (const s of this.splinters) s.spots(contact);
+  }
+
+  // Sier fra om noe har flyttet på seg
   draw() {
-    for (const s of this.splinters) s.draw();
+    let moved = this.moved;
+    for (const s of this.splinters) moved = s.draw() || moved;
     // Ligger alt stille, er det ingenting nytt å sende til skjermkortet
-    if (!this.moved) return;
+    if (!this.moved) return moved;
     this.moved = false;
     const n = this.meshes.length;
     const used = this.meshes.map(() => 0);
@@ -273,5 +305,6 @@ export class Treats {
     });
     this.bare.count = bare;
     this.bare.instanceMatrix.needsUpdate = true;
+    return true;
   }
 }
